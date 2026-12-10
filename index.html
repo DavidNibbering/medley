@@ -105,11 +105,13 @@
             font-family: "Courier New", Courier, monospace;
             font-size: 14px;
             user-select: none;
+            -webkit-user-select: none;
+            touch-action: pan-y;
         }
         .selectable-line {
             padding: 2px 6px;
             border-radius: 3px;
-            cursor: pointer;
+            cursor: crosshair;
             white-space: pre;
             line-height: 1.4;
         }
@@ -159,7 +161,6 @@
         .chord { color: var(--chord); font-weight: bold; }
         .hint { font-size: 12px; color: #aaa; }
 
-        /* Modo Palco / Impressão */
         @media print {
             body { background: white; color: black; padding: 0; }
             header, .left-panel, .medley-controls, .block-actions { display: none !important; }
@@ -220,7 +221,7 @@
                     <button class="success" onclick="adicionarAoMedley()">+ Adicionar ao Medley</button>
                 </div>
             </div>
-            <p class="hint" style="margin: 8px 0 0 0;">💡 Clique nas linhas abaixo para marcar o trecho (Dica: segure <strong>Shift</strong> e clique na última linha para selecionar um bloco inteiro).</p>
+            <p class="hint" style="margin: 8px 0 0 0;">💡 <strong>Clique e arraste</strong> sobre as linhas para marcar o trecho desejado e solte para fixar.</p>
         </div>
 
         <div id="lineSelector" class="line-selector-box">
@@ -271,13 +272,24 @@
 
     let linhasAtuais = [];
     let linhasSelecionadas = new Set();
-    let ultimoIndiceClicado = null;
     let tituloAtual = "";
-    
-    // Lista de blocos do Medley: { id, musica, parte, tomOriginal, texto }
+
+    // Estado do clique e arrasto
+    let arrastando = false;
+    let indiceInicialArrasto = null;
+    let modoSelecao = true; // true = marcar, false = desmarcar
+    let snapshotAntesArrasto = new Set();
+
     let blocosMedley = JSON.parse(localStorage.getItem('meu_medley_salvo')) || [];
 
-    // Inicializa os selects de tonalidade
+    // Encerra o arrasto mesmo se o usuário soltar o botão fora da caixa de linhas
+    window.addEventListener('pointerup', () => {
+        if (arrastando) {
+            arrastando = false;
+            indiceInicialArrasto = null;
+        }
+    });
+
     function initSelects() {
         const origSelect = document.getElementById('songOriginalKey');
         const targetSelect = document.getElementById('targetMedleyKey');
@@ -286,7 +298,7 @@
             origSelect.add(new Option(nota, nota));
             targetSelect.add(new Option(nota, nota));
         });
-        targetSelect.value = 'G'; // Tom padrão inicial
+        targetSelect.value = 'G';
     }
     initSelects();
     renderizarMedley();
@@ -324,7 +336,6 @@
             const preTag = doc.querySelector('pre');
             const tituloTag = doc.querySelector('h1');
             const artistaTag = doc.querySelector('h2');
-            // Tenta pegar o tom indicado pelo próprio Cifra Club (#cifra_tom a)
             const tomTag = doc.querySelector('#cifra_tom a');
 
             if (!preTag) throw new Error("Cifra não encontrada no link.");
@@ -335,7 +346,6 @@
 
             let tomDetectado = null;
             if (tomTag) {
-                // Limpa caso seja menor (ex: "Am" -> "A") para alinhar o intervalo cromático
                 const rawTom = tomTag.innerText.trim().replace('m', '');
                 if (NOTA_PARA_INDICE[rawTom] !== undefined) {
                     tomDetectado = ESCALA_SHARP[NOTA_PARA_INDICE[rawTom]];
@@ -355,13 +365,13 @@
     function prepararEditor(texto, titulo, tomDetectado = null) {
         linhasAtuais = texto.split('\n');
         linhasSelecionadas.clear();
-        ultimoIndiceClicado = null;
+        arrastando = false;
+        indiceInicialArrasto = null;
 
         document.getElementById('currentSongTitle').innerText = titulo;
         document.getElementById('partLabel').value = "";
         document.getElementById('editorControls').style.display = 'block';
 
-        // Se não detectou pela tag do site, tenta detectar pelo primeiro acorde da cifra
         if (!tomDetectado) {
             tomDetectado = detectarPrimeiroAcorde(linhasAtuais) || 'C';
         }
@@ -383,6 +393,29 @@
         return null;
     }
 
+    function aplicarIntervaloArrasto(indiceAtual) {
+        const inicio = Math.min(indiceInicialArrasto, indiceAtual);
+        const fim = Math.max(indiceInicialArrasto, indiceAtual);
+
+        // Restaura o estado anterior ao arrasto e aplica o novo intervalo por cima
+        linhasSelecionadas = new Set(snapshotAntesArrasto);
+        for (let i = inicio; i <= fim; i++) {
+            if (modoSelecao) {
+                linhasSelecionadas.add(i);
+            } else {
+                linhasSelecionadas.delete(i);
+            }
+        }
+        atualizarClassesSelecao();
+    }
+
+    function atualizarClassesSelecao() {
+        const divs = document.querySelectorAll('#lineSelector .selectable-line');
+        divs.forEach((div, idx) => {
+            div.classList.toggle('selected', linhasSelecionadas.has(idx));
+        });
+    }
+
     function renderizarSeletorLinhas() {
         const container = document.getElementById('lineSelector');
         container.innerHTML = "";
@@ -391,52 +424,49 @@
             const div = document.createElement('div');
             div.className = 'selectable-line' + (linhasSelecionadas.has(index) ? ' selected' : '');
             div.textContent = linha === "" ? " " : linha;
-            
-            div.onclick = (e) => {
-                if (e.shiftKey && ultimoIndiceClicado !== null) {
-                    const inicio = Math.min(ultimoIndiceClicado, index);
-                    const fim = Math.max(ultimoIndiceClicado, index);
-                    for (let i = inicio; i <= fim; i++) {
-                        linhasSelecionadas.add(i);
-                    }
-                } else {
-                    if (linhasSelecionadas.has(index)) {
-                        linhasSelecionadas.delete(index);
-                    } else {
-                        linhasSelecionadas.add(index);
-                    }
-                    ultimoIndiceClicado = index;
-                }
-                renderizarSeletorLinhas();
+
+            div.onpointerdown = (e) => {
+                // Apenas botão esquerdo do mouse ou toque
+                if (e.button !== undefined && e.button !== 0) return;
+                arrastando = true;
+                indiceInicialArrasto = index;
+                snapshotAntesArrasto = new Set(linhasSelecionadas);
+                // Se clicou numa linha já marcada, o arrasto desmarca; se não, marca
+                modoSelecao = !linhasSelecionadas.has(index);
+                aplicarIntervaloArrasto(index);
             };
+
+            div.onpointerenter = () => {
+                if (arrastando && indiceInicialArrasto !== null) {
+                    aplicarIntervaloArrasto(index);
+                }
+            };
+
             container.appendChild(div);
         });
     }
 
     function selecionarTudo() {
         linhasAtuais.forEach((_, i) => linhasSelecionadas.add(i));
-        renderizarSeletorLinhas();
+        atualizarClassesSelecao();
     }
 
     function limparSelecao() {
         linhasSelecionadas.clear();
-        ultimoIndiceClicado = null;
-        renderizarSeletorLinhas();
+        atualizarClassesSelecao();
     }
 
     function adicionarAoMedley() {
         if (linhasSelecionadas.size === 0) {
-            return alert("Selecione pelo menos uma linha da música antes de adicionar.");
+            return alert("Clique e arraste sobre pelo menos uma linha antes de adicionar.");
         }
 
-        // Ordena os índices selecionados para manter a ordem original do trecho
         const indicesOrdenados = Array.from(linhasSelecionadas).sort((a, b) => a - b);
         const trechoTexto = indicesOrdenados.map(i => linhasAtuais[i]).join('\n');
         
         const tomOriginal = document.getElementById('songOriginalKey').value;
         const nomeParte = document.getElementById('partLabel').value.trim() || "Trecho";
 
-        // Se for a primeira música adicionada, ajusta o tom do medley automaticamente para o tom dela
         if (blocosMedley.length === 0) {
             document.getElementById('targetMedleyKey').value = tomOriginal;
         }
@@ -480,7 +510,6 @@
         renderizarMedley();
     }
 
-    // --- LÓGICA DE TRANSPOSIÇÃO ---
     function transporNota(nota, semitons, usarBemol) {
         const indiceOriginal = NOTA_PARA_INDICE[nota];
         if (indiceOriginal === undefined) return nota;
@@ -542,7 +571,6 @@
 
         blocosMedley.forEach((bloco, index) => {
             const indiceOrig = NOTA_PARA_INDICE[bloco.tomOriginal];
-            // Calcula a diferença exata de semitons entre o tom daquela música e o tom escolhido para o Medley
             const diffSemitons = (indiceAlvo - indiceOrig + 12) % 12;
 
             const cifraTranspostaHTML = processarTextoCifra(bloco.texto, diffSemitons, usarBemol);
