@@ -179,6 +179,7 @@
             border-radius: 2px;
         }
         .chord { color: var(--chord); font-weight: bold; }
+        .section-tag { color: #b0b0b0; font-style: italic; }
         .hint { font-size: 12px; color: #aaa; }
 
         @media print {
@@ -306,8 +307,9 @@
         'B':  ['B', 'C#m', 'D#m', 'E', 'F#', 'G#m']
     };
 
-    // Regex universal para acordes: aceita F#7M(9), G#m7(11), B/F#, A#m/C#, C7sus4, D6/9, etc.
     const REGEX_TOKEN_ACORDE = /^([A-G](?:#|b)?)((?:maj|min|dim|aug|sus|add|m|M|[0-9+#b\-°ø()\/])*?)(?:\/([A-G](?:#|b)?))?$/;
+    // Prefixo de seção no início da linha, ex: [Intro], Intro:, INTRO, Introdução:, Refrão:, Solo:
+    const REGEX_PREFIXO_SECAO = /^(\s*(?:\[[^\]]+\]|(?:intro(?:dução)?|refrão|refrao|pré-refrão|pre-refrao|pós-refrão|pos-refrao|verso|parte|ponte|solo|final|interlúdio|interludio)\s*:?)\s+)(.+)$/i;
 
     let linhasAtuais = [];
     let linhasSelecionadas = new Set();
@@ -447,15 +449,12 @@
     }
 
     function parseAcordeToken(token) {
-        // Remove parênteses ou barras decorativas externas caso existam, ex: (F#7M) ou |B/F#|
         const limpo = token.replace(/^[\|\(\[\{]+|[\|\)\]\}]+$/g, (m) => {
-            // Mantém parênteses que pertencem ao sufixo do acorde, ex: F#7M(9)
             return m === '(' || m === ')' ? m : '';
         });
         const match = limpo.match(REGEX_TOKEN_ACORDE);
         if (!match) return null;
 
-        // Valida que parênteses (se houver) estejam balanceados
         const abertos = (limpo.match(/\(/g) || []).length;
         const fechados = (limpo.match(/\)/g) || []).length;
         if (abertos !== fechados) return null;
@@ -467,12 +466,22 @@
         };
     }
 
+    function extrairParteAcordesLinha(linha) {
+        const limpa = limparCaracteresInvisiveis(linha).trim();
+        const matchSecao = limpa.match(REGEX_PREFIXO_SECAO);
+        if (matchSecao) {
+            return { prefixo: matchSecao[1], conteudo: matchSecao[2] };
+        }
+        return { prefixo: '', conteudo: limpa };
+    }
+
     function extrairAcordesSimples(linhas) {
         const acordes = [];
 
         linhas.forEach((linha, idxLinha) => {
             if (!ehLinhaDeAcordes(linha)) return;
-            const tokens = limparCaracteresInvisiveis(linha).trim().split(/\s+/);
+            const { conteudo } = extrairParteAcordesLinha(linha);
+            const tokens = conteudo.trim().split(/\s+/);
             tokens.forEach((tok) => {
                 const parsed = parseAcordeToken(tok);
                 if (!parsed) return;
@@ -667,16 +676,16 @@
         const limpa = limparCaracteresInvisiveis(linha).trim();
         if (!limpa) return false;
 
-        // Ignora cabeçalhos de seção como [Intro], [Refrão] e linhas "Tom: F#"
+        // Ignora marcadores sozinhos como [Intro], [Refrão] ou "Tom: F#"
         if (/^\[[^\]]+\]$/.test(limpa) || /^Tom\s*:/i.test(limpa)) {
             return false;
         }
 
-        const tokens = limpa.split(/\s+/);
+        const { conteudo } = extrairParteAcordesLinha(limpa);
+        const tokens = conteudo.trim().split(/\s+/);
         let acordesValidos = 0;
 
         for (let token of tokens) {
-            // Ignora separadores de compasso ou repetições como |, ||, %, (2x), x2
             if (/^([\|\[\]\(\)%\/\-]+|\(?[0-9]+[xX]\)?|[xX][0-9]+)$/.test(token)) continue;
 
             if (parseAcordeToken(token)) {
@@ -700,8 +709,13 @@
                 return escaparHTML(linha);
             }
 
-            // Divide mantendo exatamente todos os espaços em branco originais para preservar o alinhamento sobre a letra
-            const partes = linha.split(/(\s+)/);
+            const matchSecao = linha.match(REGEX_PREFIXO_SECAO);
+            const prefixoHTML = matchSecao
+                ? `<span class="section-tag">${escaparHTML(matchSecao[1])}</span>`
+                : '';
+            const corpoLinha = matchSecao ? matchSecao[2] : linha;
+
+            const partes = corpoLinha.split(/(\s+)/);
             const acordesFormatados = partes.map(parte => {
                 if (/^\s*$/.test(parte)) return parte;
 
@@ -714,7 +728,7 @@
                 return `<span class="chord">${acordeFinal}</span>`;
             }).join('');
 
-            return `<span class="chord-line-display">${acordesFormatados}</span>`;
+            return `<span class="chord-line-display">${prefixoHTML}${acordesFormatados}</span>`;
         }).join('\n');
     }
 
