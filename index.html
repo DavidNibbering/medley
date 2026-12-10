@@ -178,6 +178,23 @@
             font-size: 13px;
         }
         .medley-block-header strong { color: var(--primary); }
+        .subpart-divider {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.04);
+            border-left: 3px solid var(--accent);
+            padding: 5px 10px;
+            border-radius: 4px;
+            margin: 12px 0 8px 0;
+            font-size: 12px;
+        }
+        .subpart-badge {
+            color: var(--accent);
+            font-weight: 700;
+        }
         .medley-body {
             font-family: "Courier New", Courier, monospace;
             font-size: 14px;
@@ -390,6 +407,15 @@
                 color: #ff8533 !important;
             }
 
+            .subpart-divider {
+                background: rgba(255, 255, 255, 0.06) !important;
+                border-left: 3px solid #00c853 !important;
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+                break-after: avoid !important;
+                page-break-after: avoid !important;
+            }
+
             .medley-body {
                 font-size: 15px !important;
                 line-height: 1.15 !important;
@@ -582,7 +608,6 @@
         'G#': 8, 'Ab': 8, 'A': 9, 'A#': 10, 'Bb': 10, 'B': 11, 'Cb': 11
     };
 
-    // Semitons a partir da tônica do tom maior até cada grau da escala maior (1 a 7)
     const INTERVALOS_GRAU_MAIOR = {
         0: '1',
         2: '2',
@@ -593,7 +618,6 @@
         11: '7'
     };
 
-    // Mapeamento de semitons fora da escala maior para graus alterados
     const GRAUS_POR_SEMITOM = {
         0:  '1',
         1:  'b2',
@@ -621,7 +645,7 @@
         'G#': ['G#', 'A#m', 'Cm', 'C#', 'D#', 'Fm'],
         'A':  ['A', 'Bm', 'C#m', 'D', 'E', 'F#m'],
         'A#': ['A#', 'Cm', 'Dm', 'D#', 'F', 'Gm'],
-        'B':  ['B', 'C#m', 'D#m', 'E', 'F#', 'G#m']
+        'B':  ['B', 'C#m', 'D#m', 'E', 'F', 'G#m']
     };
 
     const REGEX_TOKEN_ACORDE = /^([A-G](?:#|b)?)((?:maj|min|dim|aug|sus|add|m|M|[0-9+#b\-°ø()\/])*?)(?:\/([A-G](?:#|b)?))?$/;
@@ -652,6 +676,10 @@
         if (idxNota === undefined || indiceTomAlvo === undefined) return '';
         const diff = (idxNota - indiceTomAlvo + 12) % 12;
         return INTERVALOS_GRAU_MAIOR[diff] || GRAUS_POR_SEMITOM[diff] || '';
+    }
+
+    function normalizarNomeMusica(nome) {
+        return String(nome || '').trim().toLowerCase();
     }
 
     function exportarBackup() {
@@ -1324,23 +1352,40 @@
         return blocosHTML.join('');
     }
 
-    function montarHTMLBlocosMedley(ativo) {
+    function montarGruposMedley(ativo) {
         const tomAlvo = ativo.tomAlvo || 'G';
         const indiceAlvo = NOTA_PARA_INDICE[tomAlvo];
         const usarBemol = Boolean(ativo.usarBemol);
+        const grupos = [];
 
-        return ativo.blocos.map((bloco, index) => {
+        ativo.blocos.forEach((bloco, index) => {
             const indiceOrig = NOTA_PARA_INDICE[bloco.tomOriginal];
             const diffSemitons = (indiceAlvo - indiceOrig + 12) % 12;
             const cifraTranspostaHTML = processarTextoCifra(bloco.texto, diffSemitons, usarBemol, indiceAlvo);
+            const chaveMusica = normalizarNomeMusica(bloco.musica);
 
-            return {
+            const itemBloco = {
                 index,
                 bloco,
                 tomAlvo,
                 cifraTranspostaHTML
             };
+
+            const grupoAnterior = grupos[grupos.length - 1];
+            if (grupoAnterior && grupoAnterior.chaveMusica === chaveMusica) {
+                grupoAnterior.partes.push(itemBloco);
+            } else {
+                grupos.push({
+                    grupoIndex: grupos.length,
+                    chaveMusica,
+                    musica: bloco.musica,
+                    tomAlvo,
+                    partes: [itemBloco]
+                });
+            }
         });
+
+        return grupos;
     }
 
     function renderizarMedley() {
@@ -1361,15 +1406,29 @@
             return;
         }
 
-        const itens = montarHTMLBlocosMedley(ativo);
-        container.innerHTML = itens.map(({ index, bloco, tomAlvo, cifraTranspostaHTML }) => `
-            <div class="medley-block">
-                <div class="medley-block-header">
-                    <div>
-                        <strong>${index + 1}. ${escaparHTML(bloco.musica)}</strong> — <span>${escaparHTML(bloco.parte)}</span>
-                        <span class="hint"> (→ ${tomAlvo})</span>
-                    </div>
-                    <div class="row block-actions">
+        const grupos = montarGruposMedley(ativo);
+        container.innerHTML = grupos.map((grupo) => {
+            const partesHTML = grupo.partes.map(({ index, bloco }, idxNaMusica) => {
+                const divisorHTML = idxNaMusica === 0
+                    ? `<span class="hint"> · ${escaparHTML(bloco.parte)}</span>`
+                    : `<div class="subpart-divider">
+                        <div>
+                            <span class="subpart-badge">↳ Repetição: ${escaparHTML(bloco.parte)}</span>
+                            <span class="hint"> (mesma música)</span>
+                        </div>
+                        <div class="row block-actions">
+                            <span class="inline-key-select hint">Orig:</span>
+                            <select class="inline-key-select small" onchange="atualizarTomBloco(${index}, this.value)" title="Tom original deste trecho">
+                                ${criarOptionsNota(bloco.tomOriginal)}
+                            </select>
+                            <button class="secondary small" onclick="moverBloco(${index}, -1)" title="Subir">↑</button>
+                            <button class="secondary small" onclick="moverBloco(${index}, 1)" title="Descer">↓</button>
+                            <button class="danger" onclick="removerBloco(${index})" title="Remover">✕</button>
+                        </div>
+                    </div>`;
+
+                const acoesPrimeiroHTML = idxNaMusica === 0
+                    ? `<div class="row block-actions">
                         <span class="inline-key-select hint">Orig:</span>
                         <select class="inline-key-select small" onchange="atualizarTomBloco(${index}, this.value)" title="Tom original deste trecho">
                             ${criarOptionsNota(bloco.tomOriginal)}
@@ -1377,11 +1436,30 @@
                         <button class="secondary small" onclick="moverBloco(${index}, -1)" title="Subir">↑</button>
                         <button class="secondary small" onclick="moverBloco(${index}, 1)" title="Descer">↓</button>
                         <button class="danger" onclick="removerBloco(${index})" title="Remover">✕</button>
-                    </div>
-                </div>
-                <div class="medley-body">${cifraTranspostaHTML}</div>
-            </div>
-        `).join('');
+                    </div>`
+                    : '';
+
+                if (idxNaMusica === 0) {
+                    return `
+                        <div class="medley-block-header">
+                            <div>
+                                <strong>${grupo.grupoIndex + 1}. ${escaparHTML(grupo.musica)}</strong>${divisorHTML}
+                                <span class="hint"> (→ ${grupo.tomAlvo})</span>
+                            </div>
+                            ${acoesPrimeiroHTML}
+                        </div>
+                        <div class="medley-body">${bloco.cifraTranspostaHTML}</div>
+                    `;
+                }
+
+                return `
+                    ${divisorHTML}
+                    <div class="medley-body">${bloco.cifraTranspostaHTML}</div>
+                `;
+            }).join('');
+
+            return `<div class="medley-block">${partesHTML}</div>`;
+        }).join('');
 
         if (document.getElementById('stageOverlay').classList.contains('open')) {
             renderizarModoPalco();
@@ -1478,26 +1556,43 @@
 
         document.getElementById('stageTitle').innerText = `${ativo.nome} (Tom: ${ativo.tomAlvo})`;
 
-        const itens = montarHTMLBlocosMedley(ativo);
+        const grupos = montarGruposMedley(ativo);
         const jumpBar = document.getElementById('stageJumpBar');
-        jumpBar.innerHTML = itens.map(({ index, bloco }) => `
-            <button class="stage-jump-btn" onclick="pularParaBlocoPalco(${index})">
-                ${index + 1}. ${escaparHTML(bloco.parte)}
+        jumpBar.innerHTML = grupos.map((grupo) => `
+            <button class="stage-jump-btn" onclick="pularParaBlocoPalco(${grupo.grupoIndex})">
+                ${grupo.grupoIndex + 1}. ${escaparHTML(grupo.musica)}
             </button>
         `).join('');
 
         const content = document.getElementById('stageContent');
-        content.innerHTML = itens.map(({ index, bloco, tomAlvo, cifraTranspostaHTML }) => `
-            <div id="stage-block-${index}" class="medley-block">
-                <div class="medley-block-header">
-                    <div>
-                        <strong>${index + 1}. ${escaparHTML(bloco.musica)}</strong> — <span>${escaparHTML(bloco.parte)}</span>
-                        <span class="hint"> (Tom: ${tomAlvo})</span>
-                    </div>
-                </div>
-                <div class="medley-body">${cifraTranspostaHTML}</div>
-            </div>
-        `).join('');
+        content.innerHTML = grupos.map((grupo) => {
+            const partesHTML = grupo.partes.map(({ bloco, cifraTranspostaHTML }, idxNaMusica) => {
+                const divisorHTML = idxNaMusica === 0
+                    ? `<span class="hint"> · ${escaparHTML(bloco.parte)}</span>`
+                    : `<div class="subpart-divider">
+                        <span class="subpart-badge">↳ Repetição: ${escaparHTML(bloco.parte)}</span>
+                    </div>`;
+
+                if (idxNaMusica === 0) {
+                    return `
+                        <div class="medley-block-header">
+                            <div>
+                                <strong>${grupo.grupoIndex + 1}. ${escaparHTML(grupo.musica)}</strong>${divisorHTML}
+                                <span class="hint"> (Tom: ${grupo.tomAlvo})</span>
+                            </div>
+                        </div>
+                        <div class="medley-body">${cifraTranspostaHTML}</div>
+                    `;
+                }
+
+                return `
+                    ${divisorHTML}
+                    <div class="medley-body">${cifraTranspostaHTML}</div>
+                `;
+            }).join('');
+
+            return `<div id="stage-block-${grupo.grupoIndex}" class="medley-block">${partesHTML}</div>`;
+        }).join('');
     }
 </script>
 
