@@ -433,16 +433,21 @@
     </div>
 </header>
 
-<!-- BARRA DE GERENCIAMENTO DE VÁRIOS MEDLEYS -->
+<!-- BARRA DE GERENCIAMENTO DE VÁRIOS MEDLEYS E BACKUP -->
 <div class="medley-manager">
-    <div class="row" style="flex: 1; min-width: 240px;">
+    <div class="row" style="flex: 1; min-width: 260px;">
         <label><strong>📂 Medley ativo:</strong></label>
         <select id="medleySelect" onchange="trocarMedley(this.value)" style="min-width: 190px;"></select>
         <button class="secondary small" onclick="novoMedley()">+ Novo Medley</button>
         <button class="secondary small" onclick="renomearMedley()">Renomear</button>
         <button class="danger small" onclick="excluirMedleyAtual()" title="Excluir este medley">Excluir Medley</button>
     </div>
-    <span id="medleySaveStatus" class="hint">Salvo automaticamente</span>
+    <div class="row">
+        <button class="secondary small" onclick="exportarBackup()">📤 Exportar Backup</button>
+        <button class="secondary small" onclick="document.getElementById('importBackupInput').click()">📥 Importar Backup</button>
+        <input type="file" id="importBackupInput" accept=".json,application/json" style="display:none;" onchange="importarBackup(event)">
+        <span id="medleySaveStatus" class="hint">Salvo localmente</span>
+    </div>
 </div>
 
 <div class="workspace">
@@ -571,7 +576,7 @@
         'G#': ['G#', 'A#m', 'Cm', 'C#', 'D#', 'Fm'],
         'A':  ['A', 'Bm', 'C#m', 'D', 'E', 'F#m'],
         'A#': ['A#', 'Cm', 'Dm', 'D#', 'F', 'Gm'],
-        'B':  ['B', 'C#m', 'D#m', 'E', 'F#', 'G#m']
+        'B':  ['B', 'C#m', 'D#m', 'E', 'F', 'G#m']
     };
 
     const REGEX_TOKEN_ACORDE = /^([A-G](?:#|b)?)((?:maj|min|dim|aug|sus|add|m|M|[0-9+#b\-°ø()\/])*?)(?:\/([A-G](?:#|b)?))?$/;
@@ -592,11 +597,101 @@
     let colecaoMedleys = [];
     let medleyAtivoId = null;
 
-    // Estado do Modo Palco (Auto-Scroll opcional, desligado por padrão)
     let fontePalcoPx = 18;
     let velocidadeScroll = 2;
     let autoScrollAtivo = false;
     let scrollTimer = null;
+
+    function exportarBackup() {
+        const payload = {
+            app: 'criador-medley-transpositor',
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            medleyAtivoId,
+            medleys: colecaoMedleys
+        };
+        const jsonStr = JSON.stringify(payload, null, 2);
+        const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const dataHoje = new Date().toISOString().slice(0, 10);
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `medleys-backup-${dataHoje}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }
+
+    function normalizarMedleyImportado(item, idx) {
+        return {
+            id: item && item.id ? String(item.id) : `medley_${Date.now()}_${idx}`,
+            nome: item && typeof item.nome === 'string' && item.nome.trim() ? item.nome.trim() : `Medley ${idx + 1}`,
+            tomAlvo: item && NOTA_PARA_INDICE[item.tomAlvo] !== undefined ? ESCALA_SHARP[NOTA_PARA_INDICE[item.tomAlvo]] : 'G',
+            usarBemol: Boolean(item && item.usarBemol),
+            blocos: Array.isArray(item && item.blocos) ? item.blocos.map((b, bIdx) => ({
+                id: b && b.id ? b.id : `${Date.now()}_${idx}_${bIdx}`,
+                musica: b && b.musica ? String(b.musica) : 'Música',
+                parte: b && b.parte ? String(b.parte) : 'Trecho',
+                tomOriginal: b && NOTA_PARA_INDICE[b.tomOriginal] !== undefined ? ESCALA_SHARP[NOTA_PARA_INDICE[b.tomOriginal]] : 'C',
+                texto: b && typeof b.texto === 'string' ? b.texto : ''
+            })) : []
+        };
+    }
+
+    function importarBackup(event) {
+        const file = event.target.files && event.target.files[0];
+        event.target.value = '';
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            try {
+                const parsed = JSON.parse(String(e.target.result || ''));
+                const brutos = Array.isArray(parsed)
+                    ? parsed
+                    : (parsed && Array.isArray(parsed.medleys) ? parsed.medleys : null);
+
+                if (!brutos || brutos.length === 0) {
+                    return alert("Arquivo de backup inválido ou sem medleys.");
+                }
+
+                const importados = brutos.map((m, idx) => normalizarMedleyImportado(m, idx));
+                const mesclar = confirm(
+                    `Foram encontrados ${importados.length} medley(s) no arquivo.\n\n` +
+                    `Clique em OK para MESCLAR com seus medleys atuais\n` +
+                    `ou CANCELAR para SUBSTITUIR tudo pelos do backup.`
+                );
+
+                if (mesclar) {
+                    const idsExistentes = new Set(colecaoMedleys.map(m => m.id));
+                    importados.forEach((m) => {
+                        if (idsExistentes.has(m.id)) {
+                            m.id = `${m.id}_imp_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+                            m.nome = `${m.nome} (Importado)`;
+                        }
+                        colecaoMedleys.push(m);
+                    });
+                    medleyAtivoId = importados[0].id;
+                } else {
+                    colecaoMedleys = importados;
+                    medleyAtivoId = (parsed && parsed.medleyAtivoId && colecaoMedleys.some(m => m.id === parsed.medleyAtivoId))
+                        ? parsed.medleyAtivoId
+                        : colecaoMedleys[0].id;
+                }
+
+                salvarColecao();
+                atualizarSeletorMedleys();
+                sincronizarControlesComMedleyAtivo();
+                renderizarMedley();
+                alert(`Backup importado com sucesso (${importados.length} medley(s)).`);
+            } catch (err) {
+                alert("Não foi possível ler o arquivo JSON.\nDetalhe: " + err.message);
+            }
+        };
+        reader.readAsText(file, 'utf-8');
+    }
 
     function carregarColecaoInicial() {
         const salvo = JSON.parse(localStorage.getItem(STORAGE_KEY_MEDLEYS) || 'null');
@@ -627,7 +722,7 @@
         localStorage.setItem(STORAGE_KEY_MEDLEYS, JSON.stringify(colecaoMedleys));
         const statusEl = document.getElementById('medleySaveStatus');
         if (statusEl) {
-            statusEl.innerText = `Salvo (${colecaoMedleys.length} medley(s))`;
+            statusEl.innerText = `Salvo localmente (${colecaoMedleys.length} medley(s))`;
         }
     }
 
