@@ -12,8 +12,10 @@
             --primary: #ff6600;
             --accent: #00c853;
             --text: #e0e0e0;
-            --chord: #ff8533;
-            --selected: rgba(255, 102, 0, 0.25);
+            --chord: #ff944d;
+            --chord-line-bg: rgba(255, 102, 0, 0.14);
+            --chord-line-border: #ff6600;
+            --selected: rgba(0, 200, 83, 0.22);
         }
         * { box-sizing: border-box; }
         body {
@@ -114,11 +116,19 @@
             cursor: crosshair;
             white-space: pre;
             line-height: 1.4;
+            border-left: 3px solid transparent;
         }
-        .selectable-line:hover { background: rgba(255,255,255,0.07); }
+        .selectable-line.chord-line {
+            background: var(--chord-line-bg);
+            border-left-color: var(--chord-line-border);
+        }
+        .selectable-line:hover {
+            filter: brightness(1.18);
+        }
         .selectable-line.selected {
             background: var(--selected);
-            border-left: 3px solid var(--primary);
+            border-left-color: var(--accent);
+            outline: 1px solid rgba(0, 200, 83, 0.45);
         }
 
         /* Área do Medley Final */
@@ -143,6 +153,8 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
             background: var(--surface-2);
             padding: 6px 10px;
             border-radius: 4px;
@@ -158,17 +170,26 @@
             white-space: pre;
             overflow-x: auto;
         }
+        .chord-line-display {
+            display: block;
+            background: var(--chord-line-bg);
+            border-left: 3px solid var(--chord-line-border);
+            padding: 1px 6px;
+            margin: 0 -6px;
+            border-radius: 2px;
+        }
         .chord { color: var(--chord); font-weight: bold; }
         .hint { font-size: 12px; color: #aaa; }
 
         @media print {
             body { background: white; color: black; padding: 0; }
-            header, .left-panel, .medley-controls, .block-actions { display: none !important; }
+            header, .left-panel, .medley-controls, .block-actions, .inline-key-select { display: none !important; }
             .workspace { display: block; }
             .panel { background: white; padding: 0; }
             .medley-block { border: none; border-bottom: 1px dashed #ccc; background: white; page-break-inside: avoid; }
             .medley-block-header { background: #eee; color: black; }
-            .chord { color: #000; text-decoration: underline; }
+            .chord-line-display { background: #fff3e6; border-left: 3px solid #d95300; }
+            .chord { color: #b34200; text-decoration: underline; }
         }
     </style>
 </head>
@@ -221,7 +242,7 @@
                     <button class="success" onclick="adicionarAoMedley()">+ Adicionar ao Medley</button>
                 </div>
             </div>
-            <p class="hint" style="margin: 8px 0 0 0;">💡 <strong>Clique e arraste</strong> sobre as linhas para marcar o trecho desejado e solte para fixar.</p>
+            <p class="hint" style="margin: 8px 0 0 0;">💡 Linhas em <strong>laranja</strong> = acordes · <strong>Clique e arraste</strong> para marcar em verde.</p>
         </div>
 
         <div id="lineSelector" class="line-selector-box">
@@ -274,21 +295,25 @@
     let linhasSelecionadas = new Set();
     let tituloAtual = "";
 
-    // Estado do clique e arrasto
     let arrastando = false;
     let indiceInicialArrasto = null;
-    let modoSelecao = true; // true = marcar, false = desmarcar
+    let modoSelecao = true;
     let snapshotAntesArrasto = new Set();
 
     let blocosMedley = JSON.parse(localStorage.getItem('meu_medley_salvo')) || [];
 
-    // Encerra o arrasto mesmo se o usuário soltar o botão fora da caixa de linhas
     window.addEventListener('pointerup', () => {
         if (arrastando) {
             arrastando = false;
             indiceInicialArrasto = null;
         }
     });
+
+    function criarOptionsNota(valorSelecionado) {
+        return NOTAS_BASE.map(nota =>
+            `<option value="${nota}" ${nota === valorSelecionado ? 'selected' : ''}>${nota}</option>`
+        ).join('');
+    }
 
     function initSelects() {
         const origSelect = document.getElementById('songOriginalKey');
@@ -397,7 +422,6 @@
         const inicio = Math.min(indiceInicialArrasto, indiceAtual);
         const fim = Math.max(indiceInicialArrasto, indiceAtual);
 
-        // Restaura o estado anterior ao arrasto e aplica o novo intervalo por cima
         linhasSelecionadas = new Set(snapshotAntesArrasto);
         for (let i = inicio; i <= fim; i++) {
             if (modoSelecao) {
@@ -421,17 +445,18 @@
         container.innerHTML = "";
 
         linhasAtuais.forEach((linha, index) => {
+            const ehAcorde = ehLinhaDeAcordes(linha);
             const div = document.createElement('div');
-            div.className = 'selectable-line' + (linhasSelecionadas.has(index) ? ' selected' : '');
+            div.className = 'selectable-line' +
+                (ehAcorde ? ' chord-line' : '') +
+                (linhasSelecionadas.has(index) ? ' selected' : '');
             div.textContent = linha === "" ? " " : linha;
 
             div.onpointerdown = (e) => {
-                // Apenas botão esquerdo do mouse ou toque
                 if (e.button !== undefined && e.button !== 0) return;
                 arrastando = true;
                 indiceInicialArrasto = index;
                 snapshotAntesArrasto = new Set(linhasSelecionadas);
-                // Se clicou numa linha já marcada, o arrasto desmarca; se não, marca
                 modoSelecao = !linhasSelecionadas.has(index);
                 aplicarIntervaloArrasto(index);
             };
@@ -482,6 +507,12 @@
         salvarEAtualizar();
         limparSelecao();
         document.getElementById('partLabel').value = "";
+    }
+
+    function atualizarTomBloco(index, novoTomOrig) {
+        if (!blocosMedley[index]) return;
+        blocosMedley[index].tomOriginal = novoTomOrig;
+        salvarEAtualizar();
     }
 
     function moverBloco(index, direcao) {
@@ -535,19 +566,24 @@
         return acordesValidos > 0;
     }
 
+    function escaparHTML(texto) {
+        return texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
     function processarTextoCifra(texto, semitons, usarBemol) {
         const linhas = texto.split('\n');
         const regexAcordeGlobal = /\b([A-G](?:#|b)?)([^\/\s]*)(\/([A-G](?:#|b)?))?\b/g;
 
         return linhas.map(linha => {
             if (!ehLinhaDeAcordes(linha)) {
-                return linha.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                return escaparHTML(linha);
             }
-            return linha.replace(regexAcordeGlobal, (match, raiz, complemento, barraTotal, baixo) => {
+            const acordesFormatados = linha.replace(regexAcordeGlobal, (match, raiz, complemento, barraTotal, baixo) => {
                 const novaRaiz = transporNota(raiz, semitons, usarBemol);
                 const novoBaixo = baixo ? '/' + transporNota(baixo, semitons, usarBemol) : '';
                 return `<span class="chord">${novaRaiz}${complemento}${novoBaixo}</span>`;
             });
+            return `<span class="chord-line-display">${acordesFormatados}</span>`;
         }).join('\n');
     }
 
@@ -581,9 +617,13 @@
                 <div class="medley-block-header">
                     <div>
                         <strong>${index + 1}. ${bloco.musica}</strong> — <span>${bloco.parte}</span>
-                        <span class="hint"> (Orig: ${bloco.tomOriginal} → ${tomAlvo})</span>
+                        <span class="hint"> (→ ${tomAlvo})</span>
                     </div>
-                    <div class="block-actions">
+                    <div class="row block-actions">
+                        <span class="inline-key-select hint">Orig:</span>
+                        <select class="inline-key-select small" onchange="atualizarTomBloco(${index}, this.value)" title="Tom original deste trecho">
+                            ${criarOptionsNota(bloco.tomOriginal)}
+                        </select>
                         <button class="secondary small" onclick="moverBloco(${index}, -1)" title="Subir">↑</button>
                         <button class="secondary small" onclick="moverBloco(${index}, 1)" title="Descer">↓</button>
                         <button class="danger" onclick="removerBloco(${index})" title="Remover">✕</button>
