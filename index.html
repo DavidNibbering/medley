@@ -39,9 +39,9 @@
         }
         h1 { color: var(--primary); margin: 0; font-size: 22px; }
 
-        .medley-manager {
+        .medley-manager, .cloud-bar {
             max-width: 1400px;
-            margin: 0 auto 15px auto;
+            margin: 0 auto 12px auto;
             background: var(--surface);
             border: 1px solid #2e2e2e;
             border-radius: 8px;
@@ -344,6 +344,7 @@
 
             header,
             .medley-manager,
+            .cloud-bar,
             .stage-overlay,
             .left-panel,
             .left-panel *,
@@ -477,21 +478,29 @@
     </div>
 </header>
 
-<!-- BARRA DE GERENCIAMENTO DE VÁRIOS MEDLEYS E BACKUP -->
+<!-- BARRA DE GERENCIAMENTO DE VÁRIOS MEDLEYS -->
 <div class="medley-manager">
-    <div class="row" style="flex: 1; min-width: 260px;">
+    <div class="row" style="flex: 1; min-width: 240px;">
         <label><strong>📂 Medley ativo:</strong></label>
         <select id="medleySelect" onchange="trocarMedley(this.value)" style="min-width: 190px;"></select>
         <button class="secondary small" onclick="novoMedley()">+ Novo Medley</button>
         <button class="secondary small" onclick="renomearMedley()">Renomear</button>
         <button class="danger small" onclick="excluirMedleyAtual()" title="Excluir este medley">Excluir Medley</button>
     </div>
-    <div class="row">
-        <button class="secondary small" onclick="exportarBackup()">📤 Exportar Backup</button>
-        <button class="secondary small" onclick="document.getElementById('importBackupInput').click()">📥 Importar Backup</button>
-        <input type="file" id="importBackupInput" accept=".json,application/json" style="display:none;" onchange="importarBackup(event)">
-        <span id="medleySaveStatus" class="hint">Salvo localmente</span>
+    <span id="medleySaveStatus" class="hint">Salvo localmente</span>
+</div>
+
+<!-- BARRA FIREBASE REALTIME DATABASE -->
+<div class="cloud-bar">
+    <div class="row" style="flex: 1; min-width: 260px;">
+        <label><strong>☁️ Firebase URL:</strong></label>
+        <input type="text" id="firebaseUrlInput" placeholder="https://seu-projeto-default-rtdb.firebaseio.com" onchange="salvarConfigFirebase()">
+        <label><strong>🔑 Chave:</strong></label>
+        <input type="text" id="firebaseKeyInput" placeholder="ex: meu-repertorio" style="max-width: 170px;" onchange="salvarConfigFirebase()">
+        <button class="secondary small" onclick="salvarNaNuvem()">⬆ Salvar na Nuvem</button>
+        <button class="secondary small" onclick="baixarDaNuvem()">⬇ Baixar da Nuvem</button>
     </div>
+    <span id="cloudSyncStatus" class="hint">Configure a URL do Realtime Database</span>
 </div>
 
 <div class="workspace">
@@ -653,6 +662,7 @@
 
     const STORAGE_KEY_MEDLEYS = 'meu_medley_colecao_v1';
     const STORAGE_KEY_LEGADO = 'meu_medley_salvo';
+    const STORAGE_KEY_FB_CONFIG = 'meu_medley_firebase_cfg_v1';
 
     let linhasAtuais = [];
     let linhasSelecionadas = new Set();
@@ -682,95 +692,88 @@
         return String(nome || '').trim().toLowerCase();
     }
 
-    function exportarBackup() {
-        const payload = {
-            app: 'criador-medley-transpositor',
-            version: 1,
-            exportedAt: new Date().toISOString(),
-            medleyAtivoId,
-            medleys: colecaoMedleys
-        };
-        const jsonStr = JSON.stringify(payload, null, 2);
-        const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const dataHoje = new Date().toISOString().slice(0, 10);
-
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `medleys-backup-${dataHoje}.json`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+    function carregarConfigFirebase() {
+        const cfg = JSON.parse(localStorage.getItem(STORAGE_KEY_FB_CONFIG) || '{}');
+        document.getElementById('firebaseUrlInput').value = cfg.url || '';
+        document.getElementById('firebaseKeyInput').value = cfg.key || 'meu-repertorio';
+        if (cfg.url) {
+            setCloudStatus('Pronto para sincronizar');
+        }
     }
 
-    function normalizarMedleyImportado(item, idx) {
-        return {
-            id: item && item.id ? String(item.id) : `medley_${Date.now()}_${idx}`,
-            nome: item && typeof item.nome === 'string' && item.nome.trim() ? item.nome.trim() : `Medley ${idx + 1}`,
-            tomAlvo: item && NOTA_PARA_INDICE[item.tomAlvo] !== undefined ? ESCALA_SHARP[NOTA_PARA_INDICE[item.tomAlvo]] : 'G',
-            usarBemol: Boolean(item && item.usarBemol),
-            blocos: Array.isArray(item && item.blocos) ? item.blocos.map((b, bIdx) => ({
-                id: b && b.id ? b.id : `${Date.now()}_${idx}_${bIdx}`,
-                musica: b && b.musica ? String(b.musica) : 'Música',
-                parte: b && b.parte ? String(b.parte) : 'Trecho',
-                tomOriginal: b && NOTA_PARA_INDICE[b.tomOriginal] !== undefined ? ESCALA_SHARP[NOTA_PARA_INDICE[b.tomOriginal]] : 'C',
-                texto: b && typeof b.texto === 'string' ? b.texto : ''
-            })) : []
-        };
+    function salvarConfigFirebase() {
+        const url = document.getElementById('firebaseUrlInput').value.trim().replace(/\/+$/, '');
+        const key = (document.getElementById('firebaseKeyInput').value.trim() || 'meu-repertorio')
+            .replace(/[^a-zA-Z0-9_-]/g, '');
+        document.getElementById('firebaseUrlInput').value = url;
+        document.getElementById('firebaseKeyInput').value = key;
+        localStorage.setItem(STORAGE_KEY_FB_CONFIG, JSON.stringify({ url, key }));
     }
 
-    function importarBackup(event) {
-        const file = event.target.files && event.target.files[0];
-        event.target.value = '';
-        if (!file) return;
+    function setCloudStatus(msg) {
+        const el = document.getElementById('cloudSyncStatus');
+        if (el) el.innerText = msg;
+    }
 
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            try {
-                const parsed = JSON.parse(String(e.target.result || ''));
-                const brutos = Array.isArray(parsed)
-                    ? parsed
-                    : (parsed && Array.isArray(parsed.medleys) ? parsed.medleys : null);
+    function getEndpointFirebase() {
+        salvarConfigFirebase();
+        const url = document.getElementById('firebaseUrlInput').value.trim();
+        const key = document.getElementById('firebaseKeyInput').value.trim() || 'meu-repertorio';
+        if (!url) {
+            alert("Cole a URL do seu Firebase Realtime Database primeiro.");
+            return null;
+        }
+        return `${url}/medleys/${encodeURIComponent(key)}.json`;
+    }
 
-                if (!brutos || brutos.length === 0) {
-                    return alert("Arquivo de backup inválido ou sem medleys.");
-                }
+    async function salvarNaNuvem() {
+        const endpoint = getEndpointFirebase();
+        if (!endpoint) return;
+        setCloudStatus('Enviando...');
+        try {
+            const payload = {
+                updatedAt: new Date().toISOString(),
+                medleyAtivoId,
+                medleys: colecaoMedleys
+            };
+            const res = await fetch(endpoint, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            setCloudStatus(`Salvo na nuvem às ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+        } catch (err) {
+            setCloudStatus('Erro ao salvar');
+            alert("Não foi possível salvar no Firebase. Verifique a URL e as regras do banco.\nDetalhe: " + err.message);
+        }
+    }
 
-                const importados = brutos.map((m, idx) => normalizarMedleyImportado(m, idx));
-                const mesclar = confirm(
-                    `Foram encontrados ${importados.length} medley(s) no arquivo.\n\n` +
-                    `Clique em OK para MESCLAR com seus medleys atuais\n` +
-                    `ou CANCELAR para SUBSTITUIR tudo pelos do backup.`
-                );
-
-                if (mesclar) {
-                    const idsExistentes = new Set(colecaoMedleys.map(m => m.id));
-                    importados.forEach((m) => {
-                        if (idsExistentes.has(m.id)) {
-                            m.id = `${m.id}_imp_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-                            m.nome = `${m.nome} (Importado)`;
-                        }
-                        colecaoMedleys.push(m);
-                    });
-                    medleyAtivoId = importados[0].id;
-                } else {
-                    colecaoMedleys = importados;
-                    medleyAtivoId = (parsed && parsed.medleyAtivoId && colecaoMedleys.some(m => m.id === parsed.medleyAtivoId))
-                        ? parsed.medleyAtivoId
-                        : colecaoMedleys[0].id;
-                }
-
-                salvarColecao();
-                atualizarSeletorMedleys();
-                sincronizarControlesComMedleyAtivo();
-                renderizarMedley();
-                alert(`Backup importado com sucesso (${importados.length} medley(s)).`);
-            } catch (err) {
-                alert("Não foi possível ler o arquivo JSON.\nDetalhe: " + err.message);
+    async function baixarDaNuvem() {
+        const endpoint = getEndpointFirebase();
+        if (!endpoint) return;
+        setCloudStatus('Baixando...');
+        try {
+            const res = await fetch(endpoint);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            if (!data || !Array.isArray(data.medleys) || data.medleys.length === 0) {
+                setCloudStatus('Nenhum medley na chave');
+                return alert("Nenhum medley encontrado nessa chave no Firebase.");
             }
-        };
-        reader.readAsText(file, 'utf-8');
+            colecaoMedleys = data.medleys;
+            medleyAtivoId = data.medleyAtivoId && colecaoMedleys.some(m => m.id === data.medleyAtivoId)
+                ? data.medleyAtivoId
+                : colecaoMedleys[0].id;
+            salvarColecao();
+            atualizarSeletorMedleys();
+            sincronizarControlesComMedleyAtivo();
+            renderizarMedley();
+            setCloudStatus(`Sincronizado (${colecaoMedleys.length} medley(s))`);
+        } catch (err) {
+            setCloudStatus('Erro ao baixar');
+            alert("Não foi possível baixar do Firebase. Verifique a URL e as regras do banco.\nDetalhe: " + err.message);
+        }
     }
 
     function carregarColecaoInicial() {
@@ -925,6 +928,7 @@
     }
 
     initSelects();
+    carregarConfigFirebase();
     carregarColecaoInicial();
     atualizarSeletorMedleys();
     sincronizarControlesComMedleyAtivo();
