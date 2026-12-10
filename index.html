@@ -13,6 +13,7 @@
             --accent: #00c853;
             --text: #e0e0e0;
             --chord: #ff944d;
+            --degree: #4da6ff;
             --chord-line-bg: rgba(255, 102, 0, 0.14);
             --chord-line-border: #ff6600;
             --selected: rgba(0, 200, 83, 0.22);
@@ -206,6 +207,12 @@
             height: 8px;
         }
         .chord { color: var(--chord); font-weight: bold; }
+        .degree {
+            color: var(--degree);
+            font-weight: 700;
+            font-size: 0.85em;
+            margin-left: 2px;
+        }
         .section-tag { color: #b0b0b0; font-style: italic; }
         .hint { font-size: 12px; color: #aaa; }
 
@@ -287,6 +294,11 @@
         }
         .stage-content .chord {
             font-size: calc(var(--stage-font-size, 18px) + 1px);
+            font-weight: 700;
+        }
+        .stage-content .degree {
+            font-size: calc(var(--stage-font-size, 18px) - 2px);
+            color: var(--degree);
             font-weight: 700;
         }
         .stage-content .cifra-row {
@@ -415,6 +427,12 @@
                 font-weight: 700 !important;
                 font-size: 16px !important;
                 text-decoration: none !important;
+            }
+
+            .degree {
+                color: #4da6ff !important;
+                font-weight: 700 !important;
+                font-size: 13px !important;
             }
 
             .section-tag {
@@ -564,6 +582,33 @@
         'G#': 8, 'Ab': 8, 'A': 9, 'A#': 10, 'Bb': 10, 'B': 11, 'Cb': 11
     };
 
+    // Semitons a partir da tônica do tom maior até cada grau da escala maior (1 a 7)
+    const INTERVALOS_GRAU_MAIOR = {
+        0: '1',
+        2: '2',
+        4: '3',
+        5: '4',
+        7: '5',
+        9: '6',
+        11: '7'
+    };
+
+    // Mapeamento de semitons fora da escala maior para graus alterados
+    const GRAUS_POR_SEMITOM = {
+        0:  '1',
+        1:  'b2',
+        2:  '2',
+        3:  'b3',
+        4:  '3',
+        5:  '4',
+        6:  '#4',
+        7:  '5',
+        8:  'b6',
+        9:  '6',
+        10: 'b7',
+        11: '7'
+    };
+
     const CAMPOS_HARMONICOS_MAIORES = {
         'C':  ['C', 'Dm', 'Em', 'F', 'G', 'Am'],
         'C#': ['C#', 'D#m', 'E#m', 'F#', 'G#', 'A#m'],
@@ -576,7 +621,7 @@
         'G#': ['G#', 'A#m', 'Cm', 'C#', 'D#', 'Fm'],
         'A':  ['A', 'Bm', 'C#m', 'D', 'E', 'F#m'],
         'A#': ['A#', 'Cm', 'Dm', 'D#', 'F', 'Gm'],
-        'B':  ['B', 'C#m', 'D#m', 'E', 'F', 'G#m']
+        'B':  ['B', 'C#m', 'D#m', 'E', 'F#', 'G#m']
     };
 
     const REGEX_TOKEN_ACORDE = /^([A-G](?:#|b)?)((?:maj|min|dim|aug|sus|add|m|M|[0-9+#b\-°ø()\/])*?)(?:\/([A-G](?:#|b)?))?$/;
@@ -601,6 +646,13 @@
     let velocidadeScroll = 2;
     let autoScrollAtivo = false;
     let scrollTimer = null;
+
+    function obterGrauNotaNoTom(nota, indiceTomAlvo) {
+        const idxNota = NOTA_PARA_INDICE[nota];
+        if (idxNota === undefined || indiceTomAlvo === undefined) return '';
+        const diff = (idxNota - indiceTomAlvo + 12) % 12;
+        return INTERVALOS_GRAU_MAIOR[diff] || GRAUS_POR_SEMITOM[diff] || '';
+    }
 
     function exportarBackup() {
         const payload = {
@@ -1210,7 +1262,7 @@
         return texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    function formatarLinhaAcordesHTML(linha, semitons, usarBemol) {
+    function formatarLinhaAcordesHTML(linha, semitons, usarBemol, indiceTomAlvo) {
         const matchSecao = linha.match(REGEX_PREFIXO_SECAO);
         const prefixoHTML = matchSecao
             ? `<span class="section-tag">${escaparHTML(matchSecao[1])}</span>`
@@ -1227,13 +1279,16 @@
             const novaRaiz = transporNota(parsed.raiz, semitons, usarBemol);
             const novoBaixo = parsed.baixo ? '/' + transporNota(parsed.baixo, semitons, usarBemol) : '';
             const acordeFinal = `${novaRaiz}${escaparHTML(parsed.complemento)}${novoBaixo}`;
-            return `<span class="chord">${acordeFinal}</span>`;
+            const grau = obterGrauNotaNoTom(novaRaiz, indiceTomAlvo);
+            const grauHTML = grau ? `<span class="degree">[${grau}]</span>` : '';
+
+            return `<span class="chord">${acordeFinal}</span>${grauHTML}`;
         }).join('');
 
         return `<div class="cifra-row chord-line-display">${prefixoHTML}${acordesFormatados}</div>`;
     }
 
-    function processarTextoCifra(texto, semitons, usarBemol) {
+    function processarTextoCifra(texto, semitons, usarBemol, indiceTomAlvo) {
         const linhas = limparCaracteresInvisiveis(texto).split('\n');
         const blocosHTML = [];
         let i = 0;
@@ -1248,7 +1303,7 @@
             }
 
             if (ehLinhaDeAcordes(linhaAtual)) {
-                const linhaAcordesHTML = formatarLinhaAcordesHTML(linhaAtual, semitons, usarBemol);
+                const linhaAcordesHTML = formatarLinhaAcordesHTML(linhaAtual, semitons, usarBemol, indiceTomAlvo);
                 const proximaLinha = linhas[i + 1];
 
                 if (proximaLinha !== undefined && proximaLinha.trim() !== "" && !ehLinhaDeAcordes(proximaLinha)) {
@@ -1277,7 +1332,7 @@
         return ativo.blocos.map((bloco, index) => {
             const indiceOrig = NOTA_PARA_INDICE[bloco.tomOriginal];
             const diffSemitons = (indiceAlvo - indiceOrig + 12) % 12;
-            const cifraTranspostaHTML = processarTextoCifra(bloco.texto, diffSemitons, usarBemol);
+            const cifraTranspostaHTML = processarTextoCifra(bloco.texto, diffSemitons, usarBemol, indiceAlvo);
 
             return {
                 index,
