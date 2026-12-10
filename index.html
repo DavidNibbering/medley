@@ -306,6 +306,9 @@
         'B':  ['B', 'C#m', 'D#m', 'E', 'F#', 'G#m']
     };
 
+    // Regex universal para acordes: aceita F#7M(9), G#m7(11), B/F#, A#m/C#, C7sus4, D6/9, etc.
+    const REGEX_TOKEN_ACORDE = /^([A-G](?:#|b)?)((?:maj|min|dim|aug|sus|add|m|M|[0-9+#b\-°ø()\/])*?)(?:\/([A-G](?:#|b)?))?$/;
+
     let linhasAtuais = [];
     let linhasSelecionadas = new Set();
     let tituloAtual = "";
@@ -326,7 +329,7 @@
 
     function limparCaracteresInvisiveis(texto) {
         return texto
-            .replace(/[\u200B-\u200D\uFEFF]/g, '')
+            .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '')
             .replace(/\u00A0/g, ' ');
     }
 
@@ -362,7 +365,6 @@
         let tituloDigitado = document.getElementById('manualTitle').value.trim();
         let tomExplicitado = null;
 
-        // Se o título não foi preenchido, tenta usar a primeira linha não vazia e extrair "Tom: X"
         if (!tituloDigitado && linhas.length > 0 && linhas[0].trim() && !linhas[0].trim().startsWith('[')) {
             tituloDigitado = linhas[0].trim();
         }
@@ -444,18 +446,40 @@
         renderizarSeletorLinhas();
     }
 
+    function parseAcordeToken(token) {
+        // Remove parênteses ou barras decorativas externas caso existam, ex: (F#7M) ou |B/F#|
+        const limpo = token.replace(/^[\|\(\[\{]+|[\|\)\]\}]+$/g, (m) => {
+            // Mantém parênteses que pertencem ao sufixo do acorde, ex: F#7M(9)
+            return m === '(' || m === ')' ? m : '';
+        });
+        const match = limpo.match(REGEX_TOKEN_ACORDE);
+        if (!match) return null;
+
+        // Valida que parênteses (se houver) estejam balanceados
+        const abertos = (limpo.match(/\(/g) || []).length;
+        const fechados = (limpo.match(/\)/g) || []).length;
+        if (abertos !== fechados) return null;
+
+        return {
+            raiz: match[1],
+            complemento: match[2] || '',
+            baixo: match[3] || ''
+        };
+    }
+
     function extrairAcordesSimples(linhas) {
         const acordes = [];
-        const regexAcordeGlobal = /\b([A-G](?:#|b)?)(m|maj|dim|aug|sus|add|M)?[0-9]*(\([#b0-9,+]+\))?(\/[A-G](?:#|b)?)?\b/g;
 
         linhas.forEach((linha, idxLinha) => {
             if (!ehLinhaDeAcordes(linha)) return;
-            const matches = [...linha.matchAll(regexAcordeGlobal)];
-            matches.forEach((m) => {
-                const raizIdx = NOTA_PARA_INDICE[m[1]];
+            const tokens = limparCaracteresInvisiveis(linha).trim().split(/\s+/);
+            tokens.forEach((tok) => {
+                const parsed = parseAcordeToken(tok);
+                if (!parsed) return;
+                const raizIdx = NOTA_PARA_INDICE[parsed.raiz];
                 if (raizIdx === undefined) return;
                 const raizPadrao = ESCALA_SHARP[raizIdx];
-                const ehMenor = /^m(?![a-zA-Z])/.test(m[2] || '');
+                const ehMenor = /^m(?![a-zA-Z])/.test(parsed.complemento);
                 acordes.push({
                     simbolo: `${raizPadrao}${ehMenor ? 'm' : ''}`,
                     raiz: raizPadrao,
@@ -649,12 +673,13 @@
         }
 
         const tokens = limpa.split(/\s+/);
-        const regexAcorde = /^[A-G](#|b)?(m|maj|dim|aug|sus|add|M)?[0-9]*(\([#b0-9,+]+\))?(\/[A-G](#|b)?)?$/;
         let acordesValidos = 0;
 
         for (let token of tokens) {
-            if (/^[\|\[\]\(\)%xX0-9\-\/]+$/.test(token)) continue;
-            if (regexAcorde.test(token)) {
+            // Ignora separadores de compasso ou repetições como |, ||, %, (2x), x2
+            if (/^([\|\[\]\(\)%\/\-]+|\(?[0-9]+[xX]\)?|[xX][0-9]+)$/.test(token)) continue;
+
+            if (parseAcordeToken(token)) {
                 acordesValidos++;
             } else {
                 return false;
@@ -669,17 +694,26 @@
 
     function processarTextoCifra(texto, semitons, usarBemol) {
         const linhas = limparCaracteresInvisiveis(texto).split('\n');
-        const regexAcordeGlobal = /\b([A-G](?:#|b)?)([^\/\s]*)(\/([A-G](?:#|b)?))?\b/g;
 
         return linhas.map(linha => {
             if (!ehLinhaDeAcordes(linha)) {
                 return escaparHTML(linha);
             }
-            const acordesFormatados = linha.replace(regexAcordeGlobal, (match, raiz, complemento, barraTotal, baixo) => {
-                const novaRaiz = transporNota(raiz, semitons, usarBemol);
-                const novoBaixo = baixo ? '/' + transporNota(baixo, semitons, usarBemol) : '';
-                return `<span class="chord">${novaRaiz}${complemento}${novoBaixo}</span>`;
-            });
+
+            // Divide mantendo exatamente todos os espaços em branco originais para preservar o alinhamento sobre a letra
+            const partes = linha.split(/(\s+)/);
+            const acordesFormatados = partes.map(parte => {
+                if (/^\s*$/.test(parte)) return parte;
+
+                const parsed = parseAcordeToken(parte);
+                if (!parsed) return escaparHTML(parte);
+
+                const novaRaiz = transporNota(parsed.raiz, semitons, usarBemol);
+                const novoBaixo = parsed.baixo ? '/' + transporNota(parsed.baixo, semitons, usarBemol) : '';
+                const acordeFinal = `${novaRaiz}${escaparHTML(parsed.complemento)}${novoBaixo}`;
+                return `<span class="chord">${acordeFinal}</span>`;
+            }).join('');
+
             return `<span class="chord-line-display">${acordesFormatados}</span>`;
         }).join('\n');
     }
