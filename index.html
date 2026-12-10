@@ -39,9 +39,9 @@
         }
         h1 { color: var(--primary); margin: 0; font-size: 22px; }
 
-        .medley-manager, .cloud-bar {
+        .medley-manager {
             max-width: 1400px;
-            margin: 0 auto 12px auto;
+            margin: 0 auto 15px auto;
             background: var(--surface);
             border: 1px solid #2e2e2e;
             border-radius: 8px;
@@ -111,6 +111,48 @@
         button.danger { background: #d32f2f; padding: 5px 9px; }
         button.small { padding: 5px 9px; font-size: 12px; }
         button.active-toggle { background: var(--accent); color: #000; }
+
+        /* Biblioteca de Cifras Salvas */
+        .library-box {
+            background: #171717;
+            border: 1px solid #2e2e2e;
+            border-radius: 6px;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .library-results {
+            max-height: 150px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .library-item {
+            background: var(--surface-2);
+            border: 1px solid #363636;
+            border-radius: 5px;
+            padding: 6px 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+        }
+        .library-item-info {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            min-width: 0;
+        }
+        .library-item-title {
+            font-weight: 700;
+            color: #fff;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
 
         /* Área de Seleção de Linhas da Música Importada */
         .line-selector-box {
@@ -233,6 +275,38 @@
         .section-tag { color: #b0b0b0; font-style: italic; }
         .hint { font-size: 12px; color: #aaa; }
 
+        /* MODAL PARA NOMEAR E SALVAR MEDLEY */
+        .modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.72);
+            z-index: 10000;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .modal-backdrop.open {
+            display: flex;
+        }
+        .modal-card {
+            width: 100%;
+            max-width: 420px;
+            background: var(--surface);
+            border: 1px solid #3a3a3a;
+            border-radius: 8px;
+            padding: 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .modal-title {
+            font-size: 16px;
+            font-weight: 700;
+            color: #fff;
+            margin: 0;
+        }
+
         /* MODO PALCO / LEITURA NO CELULAR */
         .stage-overlay {
             display: none;
@@ -344,7 +418,7 @@
 
             header,
             .medley-manager,
-            .cloud-bar,
+            .modal-backdrop,
             .stage-overlay,
             .left-panel,
             .left-panel *,
@@ -484,30 +558,29 @@
         <label><strong>📂 Medley ativo:</strong></label>
         <select id="medleySelect" onchange="trocarMedley(this.value)" style="min-width: 190px;"></select>
         <button class="secondary small" onclick="novoMedley()">+ Novo Medley</button>
-        <button class="secondary small" onclick="renomearMedley()">Renomear</button>
+        <button class="success small" onclick="abrirModalSalvarMedley()">💾 Salvar Medley</button>
         <button class="danger small" onclick="excluirMedleyAtual()" title="Excluir este medley">Excluir Medley</button>
     </div>
-    <span id="medleySaveStatus" class="hint">Salvo localmente</span>
-</div>
-
-<!-- BARRA FIREBASE REALTIME DATABASE -->
-<div class="cloud-bar">
-    <div class="row" style="flex: 1; min-width: 260px;">
-        <label><strong>☁️ Firebase URL:</strong></label>
-        <input type="text" id="firebaseUrlInput" placeholder="https://seu-projeto-default-rtdb.firebaseio.com" onchange="salvarConfigFirebase()">
-        <label><strong>🔑 Chave:</strong></label>
-        <input type="text" id="firebaseKeyInput" placeholder="ex: meu-repertorio" style="max-width: 170px;" onchange="salvarConfigFirebase()">
-        <button class="secondary small" onclick="salvarNaNuvem()">⬆ Salvar na Nuvem</button>
-        <button class="secondary small" onclick="baixarDaNuvem()">⬇ Baixar da Nuvem</button>
-    </div>
-    <span id="cloudSyncStatus" class="hint">Configure a URL do Realtime Database</span>
+    <span id="medleySaveStatus" class="hint">Sincronizando...</span>
 </div>
 
 <div class="workspace">
     
-    <!-- COLUNA 1: BUSCAR E RECORTAR TRECHOS -->
+    <!-- COLUNA 1: BUSCAR, BIBLIOTECA E RECORTAR TRECHOS -->
     <div class="panel left-panel">
         <div class="panel-title">1. Importar Música e Escolher Partes</div>
+
+        <!-- Biblioteca de Cifras Salvas no BDD -->
+        <div class="library-box">
+            <div class="row" style="justify-content: space-between;">
+                <strong style="font-size: 13px; color: #fff;">📚 Cifras Salvas no BDD</strong>
+                <span id="libraryCount" class="hint">0 músicas</span>
+            </div>
+            <input type="text" id="librarySearchInput" placeholder="Pesquisar música salva pelo nome..." oninput="renderizarBibliotecaCifras()">
+            <div id="libraryResults" class="library-results">
+                <span class="hint">Nenhuma cifra salva ainda. Cole uma cifra abaixo e clique em "Salvar Cifra".</span>
+            </div>
+        </div>
         
         <div class="row">
             <input type="text" id="urlInput" placeholder="Cole o link do Cifra Club...">
@@ -529,9 +602,10 @@
         <div id="editorControls" style="display:none; background: var(--surface-2); padding: 10px; border-radius: 6px;">
             <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
                 <strong id="currentSongTitle" style="color:#fff;">Música</strong>
-                <div>
-                    <label class="hint">Tom Original desta música:</label>
+                <div class="row">
+                    <label class="hint">Tom Original:</label>
                     <select id="songOriginalKey"></select>
+                    <button class="secondary small" onclick="salvarCifraNoBanco()">💾 Salvar Cifra</button>
                 </div>
             </div>
             <div class="row" style="justify-content: space-between;">
@@ -546,7 +620,7 @@
         </div>
 
         <div id="lineSelector" class="line-selector-box">
-            <span class="hint">Puxe um link ou cole uma cifra para selecionar as partes aqui...</span>
+            <span class="hint">Puxe um link, cole uma cifra ou escolha uma música salva acima...</span>
         </div>
     </div>
 
@@ -567,6 +641,7 @@
                     <option value="sustenido">Usar Sustenidos (#)</option>
                     <option value="bemol">Usar Bemóis (b)</option>
                 </select>
+                <button class="success small" onclick="abrirModalSalvarMedley()">💾 Salvar Medley</button>
                 <button class="secondary small" onclick="limparBlocosMedley()">Limpar Trechos</button>
             </div>
         </div>
@@ -579,6 +654,19 @@
         </div>
     </div>
 
+</div>
+
+<!-- MODAL PARA DIGITAR O NOME E SALVAR O MEDLEY -->
+<div id="saveMedleyModal" class="modal-backdrop" onclick="fecharModalSalvarMedley(event)">
+    <div class="modal-card" onclick="event.stopPropagation()">
+        <h3 class="modal-title">💾 Salvar Medley no Banco</h3>
+        <label class="hint" for="medleyNameModalInput">Digite ou ajuste o nome deste medley:</label>
+        <input type="text" id="medleyNameModalInput" placeholder="Ex: Medley Adoração Domingo">
+        <div class="row" style="justify-content: flex-end; margin-top: 6px;">
+            <button class="secondary small" onclick="fecharModalSalvarMedley()">Cancelar</button>
+            <button class="success small" onclick="confirmarSalvarMedleyComNome()">Salvar</button>
+        </div>
+    </div>
 </div>
 
 <!-- TELA DO MODO PALCO / LEITURA NO CELULAR -->
@@ -661,8 +749,10 @@
     const REGEX_PREFIXO_SECAO = /^(\s*(?:\[[^\]]+\]|(?:intro(?:dução)?|refrão|refrao|pré-refrão|pre-refrao|pós-refrão|pos-refrao|verso|parte|ponte|solo|final|interlúdio|interludio)\s*:?)\s+)(.+)$/i;
 
     const STORAGE_KEY_MEDLEYS = 'meu_medley_colecao_v1';
+    const STORAGE_KEY_CIFRAS = 'meu_medley_cifras_v1';
     const STORAGE_KEY_LEGADO = 'meu_medley_salvo';
-    const STORAGE_KEY_FB_CONFIG = 'meu_medley_firebase_cfg_v1';
+    const FIREBASE_MEDLEYS_ENDPOINT = 'https://medleys-a094e-default-rtdb.firebaseio.com/medleys.json';
+    const FIREBASE_CIFRAS_ENDPOINT = 'https://medleys-a094e-default-rtdb.firebaseio.com/cifras.json';
 
     let linhasAtuais = [];
     let linhasSelecionadas = new Set();
@@ -675,6 +765,12 @@
 
     let colecaoMedleys = [];
     let medleyAtivoId = null;
+    let bibliotecaCifras = [];
+
+    let ultimaAtualizacaoMs = 0;
+    let pushTimer = null;
+    let salvandoNaNuvem = false;
+    let pendenteSalvar = false;
 
     let fontePalcoPx = 18;
     let velocidadeScroll = 2;
@@ -692,91 +788,129 @@
         return String(nome || '').trim().toLowerCase();
     }
 
-    function carregarConfigFirebase() {
-        const cfg = JSON.parse(localStorage.getItem(STORAGE_KEY_FB_CONFIG) || '{}');
-        document.getElementById('firebaseUrlInput').value = cfg.url || '';
-        document.getElementById('firebaseKeyInput').value = cfg.key || 'meu-repertorio';
-        if (cfg.url) {
-            setCloudStatus('Pronto para sincronizar');
-        }
-    }
-
-    function salvarConfigFirebase() {
-        const url = document.getElementById('firebaseUrlInput').value.trim().replace(/\/+$/, '');
-        const key = (document.getElementById('firebaseKeyInput').value.trim() || 'meu-repertorio')
-            .replace(/[^a-zA-Z0-9_-]/g, '');
-        document.getElementById('firebaseUrlInput').value = url;
-        document.getElementById('firebaseKeyInput').value = key;
-        localStorage.setItem(STORAGE_KEY_FB_CONFIG, JSON.stringify({ url, key }));
-    }
-
-    function setCloudStatus(msg) {
-        const el = document.getElementById('cloudSyncStatus');
+    function setSaveStatus(msg) {
+        const el = document.getElementById('medleySaveStatus');
         if (el) el.innerText = msg;
     }
 
-    function getEndpointFirebase() {
-        salvarConfigFirebase();
-        const url = document.getElementById('firebaseUrlInput').value.trim();
-        const key = document.getElementById('firebaseKeyInput').value.trim() || 'meu-repertorio';
-        if (!url) {
-            alert("Cole a URL do seu Firebase Realtime Database primeiro.");
-            return null;
+    async function enviarParaFirebaseAgora(timestampMs) {
+        if (salvandoNaNuvem) {
+            pendenteSalvar = true;
+            return;
         }
-        return `${url}/medleys/${encodeURIComponent(key)}.json`;
-    }
+        salvandoNaNuvem = true;
+        setSaveStatus('Sincronizando com Firebase...');
 
-    async function salvarNaNuvem() {
-        const endpoint = getEndpointFirebase();
-        if (!endpoint) return;
-        setCloudStatus('Enviando...');
         try {
-            const payload = {
-                updatedAt: new Date().toISOString(),
+            const payloadMedleys = {
+                updatedAtMs: timestampMs,
+                updatedAt: new Date(timestampMs).toISOString(),
                 medleyAtivoId,
                 medleys: colecaoMedleys
             };
-            const res = await fetch(endpoint, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            setCloudStatus(`Salvo na nuvem às ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+            const payloadCifras = {
+                updatedAtMs: timestampMs,
+                updatedAt: new Date(timestampMs).toISOString(),
+                cifras: bibliotecaCifras
+            };
+
+            const [resMedleys, resCifras] = await Promise.all([
+                fetch(FIREBASE_MEDLEYS_ENDPOINT, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payloadMedleys)
+                }),
+                fetch(FIREBASE_CIFRAS_ENDPOINT, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payloadCifras)
+                })
+            ]);
+
+            if (!resMedleys.ok || !resCifras.ok) {
+                throw new Error(`HTTP ${resMedleys.status}/${resCifras.status}`);
+            }
+            setSaveStatus(`Sincronizado às ${new Date(timestampMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
         } catch (err) {
-            setCloudStatus('Erro ao salvar');
-            alert("Não foi possível salvar no Firebase. Verifique a URL e as regras do banco.\nDetalhe: " + err.message);
+            setSaveStatus('Salvo local (erro nuvem)');
+        } finally {
+            salvandoNaNuvem = false;
+            if (pendenteSalvar) {
+                pendenteSalvar = false;
+                enviarParaFirebaseAgora(ultimaAtualizacaoMs || Date.now());
+            }
         }
     }
 
-    async function baixarDaNuvem() {
-        const endpoint = getEndpointFirebase();
-        if (!endpoint) return;
-        setCloudStatus('Baixando...');
+    function agendarSyncNuvem() {
+        ultimaAtualizacaoMs = Date.now();
+        setSaveStatus('Salvando...');
+        if (pushTimer) clearTimeout(pushTimer);
+        const ts = ultimaAtualizacaoMs;
+        pushTimer = setTimeout(() => {
+            enviarParaFirebaseAgora(ts);
+        }, 450);
+    }
+
+    async function puxarDaNuvemAuto(silencioso = true) {
+        if (arrastando || salvandoNaNuvem || pushTimer) return;
         try {
-            const res = await fetch(endpoint);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = await res.json();
-            if (!data || !Array.isArray(data.medleys) || data.medleys.length === 0) {
-                setCloudStatus('Nenhum medley na chave');
-                return alert("Nenhum medley encontrado nessa chave no Firebase.");
+            const [resMedleys, resCifras] = await Promise.all([
+                fetch(FIREBASE_MEDLEYS_ENDPOINT, { cache: 'no-store' }),
+                fetch(FIREBASE_CIFRAS_ENDPOINT, { cache: 'no-store' })
+            ]);
+            if (!resMedleys.ok || !resCifras.ok) throw new Error('Falha ao ler Firebase');
+
+            const dataMedleys = await resMedleys.json();
+            const dataCifras = await resCifras.json();
+
+            const remoteMedleysMs = dataMedleys ? Number(dataMedleys.updatedAtMs) || 0 : 0;
+            const remoteCifrasMs = dataCifras ? Number(dataCifras.updatedAtMs) || 0 : 0;
+            const remoteMs = Math.max(remoteMedleysMs, remoteCifrasMs);
+
+            if (remoteMs === 0) {
+                if (!silencioso && (colecaoMedleys.length > 0 || bibliotecaCifras.length > 0)) {
+                    enviarParaFirebaseAgora(ultimaAtualizacaoMs || Date.now());
+                }
+                return;
             }
-            colecaoMedleys = data.medleys;
-            medleyAtivoId = data.medleyAtivoId && colecaoMedleys.some(m => m.id === data.medleyAtivoId)
-                ? data.medleyAtivoId
-                : colecaoMedleys[0].id;
-            salvarColecao();
-            atualizarSeletorMedleys();
-            sincronizarControlesComMedleyAtivo();
-            renderizarMedley();
-            setCloudStatus(`Sincronizado (${colecaoMedleys.length} medley(s))`);
+
+            if (remoteMs > ultimaAtualizacaoMs) {
+                if (dataMedleys && Array.isArray(dataMedleys.medleys) && dataMedleys.medleys.length > 0) {
+                    colecaoMedleys = dataMedleys.medleys;
+                    medleyAtivoId = dataMedleys.medleyAtivoId && colecaoMedleys.some(m => m.id === dataMedleys.medleyAtivoId)
+                        ? dataMedleys.medleyAtivoId
+                        : colecaoMedleys[0].id;
+                    localStorage.setItem(STORAGE_KEY_MEDLEYS, JSON.stringify(colecaoMedleys));
+                    atualizarSeletorMedleys();
+                    sincronizarControlesComMedleyAtivo();
+                    renderizarMedley();
+                }
+
+                if (dataCifras && Array.isArray(dataCifras.cifras)) {
+                    bibliotecaCifras = dataCifras.cifras;
+                    localStorage.setItem(STORAGE_KEY_CIFRAS, JSON.stringify(bibliotecaCifras));
+                    renderizarBibliotecaCifras();
+                }
+
+                ultimaAtualizacaoMs = remoteMs;
+                setSaveStatus(`Atualizado às ${new Date(remoteMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+            } else if (!silencioso) {
+                setSaveStatus('Sincronizado com Firebase');
+            }
         } catch (err) {
-            setCloudStatus('Erro ao baixar');
-            alert("Não foi possível baixar do Firebase. Verifique a URL e as regras do banco.\nDetalhe: " + err.message);
+            if (!silencioso) {
+                setSaveStatus('Salvo local (offline)');
+            }
         }
     }
 
     function carregarColecaoInicial() {
+        const salvoCifras = JSON.parse(localStorage.getItem(STORAGE_KEY_CIFRAS) || 'null');
+        if (Array.isArray(salvoCifras)) {
+            bibliotecaCifras = salvoCifras;
+        }
+
         const salvo = JSON.parse(localStorage.getItem(STORAGE_KEY_MEDLEYS) || 'null');
         if (Array.isArray(salvo) && salvo.length > 0) {
             colecaoMedleys = salvo;
@@ -794,7 +928,7 @@
         };
         colecaoMedleys = [primeiroMedley];
         medleyAtivoId = primeiroMedley.id;
-        salvarColecao();
+        localStorage.setItem(STORAGE_KEY_MEDLEYS, JSON.stringify(colecaoMedleys));
     }
 
     function getMedleyAtivo() {
@@ -803,10 +937,99 @@
 
     function salvarColecao() {
         localStorage.setItem(STORAGE_KEY_MEDLEYS, JSON.stringify(colecaoMedleys));
-        const statusEl = document.getElementById('medleySaveStatus');
-        if (statusEl) {
-            statusEl.innerText = `Salvo localmente (${colecaoMedleys.length} medley(s))`;
+        agendarSyncNuvem();
+    }
+
+    function salvarBibliotecaLocal() {
+        localStorage.setItem(STORAGE_KEY_CIFRAS, JSON.stringify(bibliotecaCifras));
+        agendarSyncNuvem();
+    }
+
+    function salvarCifraNoBanco() {
+        if (!linhasAtuais.length) {
+            return alert("Carregue uma cifra antes de salvar.");
         }
+        const nomeDigitado = prompt("Nome da música para salvar na biblioteca:", tituloAtual || "Música");
+        if (nomeDigitado === null) return;
+        const nomeLimpo = nomeDigitado.trim();
+        if (!nomeLimpo) return alert("Informe o nome da música.");
+
+        tituloAtual = nomeLimpo;
+        document.getElementById('currentSongTitle').innerText = tituloAtual;
+
+        const tomOriginal = document.getElementById('songOriginalKey').value || 'C';
+        const textoCompleto = linhasAtuais.join('\n');
+        const chave = normalizarNomeMusica(nomeLimpo);
+
+        const existenteIdx = bibliotecaCifras.findIndex(c => normalizarNomeMusica(c.titulo) === chave);
+        const registro = {
+            id: existenteIdx >= 0 ? bibliotecaCifras[existenteIdx].id : 'cifra_' + Date.now(),
+            titulo: nomeLimpo,
+            tomOriginal,
+            texto: textoCompleto,
+            updatedAt: Date.now()
+        };
+
+        if (existenteIdx >= 0) {
+            bibliotecaCifras[existenteIdx] = registro;
+        } else {
+            bibliotecaCifras.unshift(registro);
+        }
+
+        salvarBibliotecaLocal();
+        renderizarBibliotecaCifras();
+        alert(`"${nomeLimpo}" salva no banco de dados.`);
+    }
+
+    function carregarCifraSalva(id) {
+        const cifra = bibliotecaCifras.find(c => c.id === id);
+        if (!cifra) return;
+        tituloAtual = cifra.titulo;
+        prepararEditor(cifra.texto, cifra.titulo, cifra.tomOriginal);
+    }
+
+    function excluirCifraSalva(id) {
+        const cifra = bibliotecaCifras.find(c => c.id === id);
+        if (!cifra) return;
+        if (!confirm(`Remover "${cifra.titulo}" das cifras salvas?`)) return;
+        bibliotecaCifras = bibliotecaCifras.filter(c => c.id !== id);
+        salvarBibliotecaLocal();
+        renderizarBibliotecaCifras();
+    }
+
+    function renderizarBibliotecaCifras() {
+        const termo = normalizarNomeMusica(document.getElementById('librarySearchInput').value);
+        const container = document.getElementById('libraryResults');
+        const countEl = document.getElementById('libraryCount');
+
+        countEl.innerText = `${bibliotecaCifras.length} música(s)`;
+
+        const filtradas = termo
+            ? bibliotecaCifras.filter(c => normalizarNomeMusica(c.titulo).includes(termo))
+            : bibliotecaCifras;
+
+        if (bibliotecaCifras.length === 0) {
+            container.innerHTML = `<span class="hint">Nenhuma cifra salva ainda. Cole uma cifra abaixo e clique em "Salvar Cifra".</span>`;
+            return;
+        }
+
+        if (filtradas.length === 0) {
+            container.innerHTML = `<span class="hint">Nenhuma música encontrada para "${escaparHTML(termo)}".</span>`;
+            return;
+        }
+
+        container.innerHTML = filtradas.map(c => `
+            <div class="library-item">
+                <div class="library-item-info">
+                    <span class="library-item-title">${escaparHTML(c.titulo)}</span>
+                    <span class="hint">Tom: ${escaparHTML(c.tomOriginal || 'C')}</span>
+                </div>
+                <div class="row">
+                    <button class="success small" onclick="carregarCifraSalva('${c.id}')">Usar</button>
+                    <button class="danger small" onclick="excluirCifraSalva('${c.id}')" title="Excluir">✕</button>
+                </div>
+            </div>
+        `).join('');
     }
 
     function atualizarSeletorMedleys() {
@@ -847,15 +1070,34 @@
         renderizarMedley();
     }
 
-    function renomearMedley() {
+    function abrirModalSalvarMedley() {
         const ativo = getMedleyAtivo();
         if (!ativo) return;
-        const novoNome = prompt("Novo nome para este medley:", ativo.nome);
-        if (novoNome === null || !novoNome.trim()) return;
-        ativo.nome = novoNome.trim();
-        salvarColecao();
+        const input = document.getElementById('medleyNameModalInput');
+        input.value = ativo.nome || '';
+        document.getElementById('saveMedleyModal').classList.add('open');
+        setTimeout(() => {
+            input.focus();
+            input.select();
+        }, 30);
+    }
+
+    function fecharModalSalvarMedley(event) {
+        if (event && event.target !== event.currentTarget) return;
+        document.getElementById('saveMedleyModal').classList.remove('open');
+    }
+
+    function confirmarSalvarMedleyComNome() {
+        const ativo = getMedleyAtivo();
+        if (!ativo) return;
+        const input = document.getElementById('medleyNameModalInput');
+        const nomeFinal = input.value.trim() || ativo.nome || 'Medley';
+        ativo.nome = nomeFinal;
+        document.getElementById('saveMedleyModal').classList.remove('open');
         atualizarSeletorMedleys();
         sincronizarControlesComMedleyAtivo();
+        salvarColecao();
+        enviarParaFirebaseAgora(ultimaAtualizacaoMs);
     }
 
     function trocarMedley(id) {
@@ -904,6 +1146,18 @@
         }
     });
 
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            document.getElementById('saveMedleyModal').classList.remove('open');
+        }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+            puxarDaNuvemAuto(true);
+        }
+    });
+
     function limparCaracteresInvisiveis(texto) {
         return texto
             .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '')
@@ -928,11 +1182,13 @@
     }
 
     initSelects();
-    carregarConfigFirebase();
     carregarColecaoInicial();
     atualizarSeletorMedleys();
     sincronizarControlesComMedleyAtivo();
+    renderizarBibliotecaCifras();
     renderizarMedley();
+    puxarDaNuvemAuto(false);
+    setInterval(() => puxarDaNuvemAuto(true), 10000);
 
     function toggleManual() {
         const area = document.getElementById('manualArea');
@@ -1412,7 +1668,7 @@
 
         const grupos = montarGruposMedley(ativo);
         container.innerHTML = grupos.map((grupo) => {
-            const partesHTML = grupo.partes.map(({ index, bloco }, idxNaMusica) => {
+            const partesHTML = grupo.partes.map(({ index, bloco, cifraTranspostaHTML }, idxNaMusica) => {
                 const divisorHTML = idxNaMusica === 0
                     ? `<span class="hint"> · ${escaparHTML(bloco.parte)}</span>`
                     : `<div class="subpart-divider">
@@ -1452,13 +1708,13 @@
                             </div>
                             ${acoesPrimeiroHTML}
                         </div>
-                        <div class="medley-body">${bloco.cifraTranspostaHTML}</div>
+                        <div class="medley-body">${cifraTranspostaHTML}</div>
                     `;
                 }
 
                 return `
                     ${divisorHTML}
-                    <div class="medley-body">${bloco.cifraTranspostaHTML}</div>
+                    <div class="medley-body">${cifraTranspostaHTML}</div>
                 `;
             }).join('');
 
