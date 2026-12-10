@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Criador de Medley & Transpositor</title>
+    <style>
+        :root {
+            --bg: #121212;
+            --surface: #1e1e1e;
+            --surface-2: #282828;
+            --primary: #ff6600;
+            --accent: #00c853;
+            --text: #e0e0e0;
+            --chord: #ff8533;
+            --selected: rgba(255, 102, 0, 0.25);
+        }
+        * { box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 15px;
+        }
+        header {
+            max-width: 1400px;
+            margin: 0 auto 15px auto;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            border-bottom: 1px solid #333;
+            padding-bottom: 10px;
+        }
+        h1 { color: var(--primary); margin: 0; font-size: 22px; }
+        
+        .workspace {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        @media (max-width: 900px) {
+            .workspace { grid-template-columns: 1fr; }
+        }
+
+        .panel {
+            background: var(--surface);
+            border-radius: 8px;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .panel-title {
+            font-size: 16px;
+            font-weight: bold;
+            color: #fff;
+            border-bottom: 1px solid #333;
+            padding-bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        input[type="text"], select, textarea {
+            background: var(--surface-2);
+            border: 1px solid #444;
+            color: white;
+            padding: 8px 10px;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        input[type="text"] { flex: 1; min-width: 180px; }
+        
+        button {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 8px 14px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 13px;
+            transition: 0.2s;
+        }
+        button:hover { opacity: 0.85; }
+        button.secondary { background: #3a3a3a; }
+        button.success { background: var(--accent); color: #000; }
+        button.danger { background: #d32f2f; padding: 5px 9px; }
+        button.small { padding: 5px 9px; font-size: 12px; }
+
+        /* Área de Seleção de Linhas da Música Importada */
+        .line-selector-box {
+            background: #141414;
+            border: 1px solid #333;
+            border-radius: 6px;
+            padding: 10px;
+            max-height: 450px;
+            overflow-y: auto;
+            font-family: "Courier New", Courier, monospace;
+            font-size: 14px;
+            user-select: none;
+        }
+        .selectable-line {
+            padding: 2px 6px;
+            border-radius: 3px;
+            cursor: pointer;
+            white-space: pre;
+            line-height: 1.4;
+        }
+        .selectable-line:hover { background: rgba(255,255,255,0.07); }
+        .selectable-line.selected {
+            background: var(--selected);
+            border-left: 3px solid var(--primary);
+        }
+
+        /* Área do Medley Final */
+        .medley-controls {
+            background: var(--surface-2);
+            padding: 12px;
+            border-radius: 6px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .medley-block {
+            background: #141414;
+            border: 1px solid #333;
+            border-radius: 6px;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+        .medley-block-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: var(--surface-2);
+            padding: 6px 10px;
+            border-radius: 4px;
+            margin-bottom: 8px;
+            font-size: 13px;
+        }
+        .medley-block-header strong { color: var(--primary); }
+        .medley-pre {
+            margin: 0;
+            font-family: "Courier New", Courier, monospace;
+            font-size: 14px;
+            line-height: 1.45;
+            white-space: pre;
+            overflow-x: auto;
+        }
+        .chord { color: var(--chord); font-weight: bold; }
+        .hint { font-size: 12px; color: #aaa; }
+
+        /* Modo Palco / Impressão */
+        @media print {
+            body { background: white; color: black; padding: 0; }
+            header, .left-panel, .medley-controls, .block-actions { display: none !important; }
+            .workspace { display: block; }
+            .panel { background: white; padding: 0; }
+            .medley-block { border: none; border-bottom: 1px dashed #ccc; background: white; page-break-inside: avoid; }
+            .medley-block-header { background: #eee; color: black; }
+            .chord { color: #000; text-decoration: underline; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>🎸 Construtor de Medley (Cifra Club)</h1>
+    <div class="row">
+        <button class="secondary" onclick="limparMedley()">Limpar Medley</button>
+        <button class="secondary" onclick="window.print()">🖨️ Imprimir / Salvar PDF</button>
+    </div>
+</header>
+
+<div class="workspace">
+    
+    <!-- COLUNA 1: BUSCAR E RECORTAR TRECHOS -->
+    <div class="panel left-panel">
+        <div class="panel-title">1. Importar Música e Escolher Partes</div>
+        
+        <div class="row">
+            <input type="text" id="urlInput" placeholder="Cole o link do Cifra Club...">
+            <button onclick="buscarCifra()">Puxar</button>
+            <button class="secondary" onclick="toggleManual()">Colar Texto</button>
+        </div>
+
+        <div id="manualArea" style="display:none;">
+            <textarea id="rawInput" rows="6" style="width:100%;" placeholder="Cole a letra e cifra aqui..."></textarea>
+            <div class="row" style="margin-top:5px;">
+                <input type="text" id="manualTitle" placeholder="Nome da Música (ex: Tempo Perdido)">
+                <button onclick="carregarManual()">Carregar</button>
+            </div>
+        </div>
+
+        <div id="loading" style="display:none; color: var(--primary); font-size:13px;">Buscando cifra no Cifra Club...</div>
+
+        <!-- Configuração da música carregada -->
+        <div id="editorControls" style="display:none; background: var(--surface-2); padding: 10px; border-radius: 6px;">
+            <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+                <strong id="currentSongTitle" style="color:#fff;">Música</strong>
+                <div>
+                    <label class="hint">Tom Original desta música:</label>
+                    <select id="songOriginalKey"></select>
+                </div>
+            </div>
+            <div class="row" style="justify-content: space-between;">
+                <input type="text" id="partLabel" placeholder="Nome da parte (ex: Pré-Refrão + Refrão)" style="max-width: 240px;">
+                <div class="row">
+                    <button class="secondary small" onclick="selecionarTudo()">Selecionar Tudo</button>
+                    <button class="secondary small" onclick="limparSelecao()">Limpar</button>
+                    <button class="success" onclick="adicionarAoMedley()">+ Adicionar ao Medley</button>
+                </div>
+            </div>
+            <p class="hint" style="margin: 8px 0 0 0;">💡 Clique nas linhas abaixo para marcar o trecho (Dica: segure <strong>Shift</strong> e clique na última linha para selecionar um bloco inteiro).</p>
+        </div>
+
+        <div id="lineSelector" class="line-selector-box">
+            <span class="hint">Puxe um link ou cole uma cifra para selecionar as partes aqui...</span>
+        </div>
+    </div>
+
+    <!-- COLUNA 2: MEDLEY UNIFICADO -->
+    <div class="panel">
+        <div class="panel-title">
+            <span>2. Seu Medley Unificado</span>
+            <span id="medleyCount" class="hint">0 partes</span>
+        </div>
+
+        <div class="medley-controls">
+            <div class="row">
+                <label><strong>🎵 Tom Único do Medley:</strong></label>
+                <select id="targetMedleyKey" onchange="renderizarMedley()"></select>
+            </div>
+            <div class="row">
+                <select id="acidenteSelect" onchange="renderizarMedley()">
+                    <option value="sustenido">Usar Sustenidos (#)</option>
+                    <option value="bemol">Usar Bemóis (b)</option>
+                </select>
+            </div>
+        </div>
+
+        <div id="medleyContainer">
+            <p class="hint" style="text-align:center; padding: 30px 0;">
+                Nenhuma parte adicionada ainda.<br>
+                Selecione os trechos na coluna ao lado e clique em <strong>"+ Adicionar ao Medley"</strong>.
+            </p>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    const NOTAS_BASE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const ESCALA_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const ESCALA_FLAT  = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+    const NOTA_PARA_INDICE = {
+        'C': 0, 'B#': 0, 'C#': 1, 'Db': 1, 'D': 2, 'D#': 3, 'Eb': 3,
+        'E': 4, 'Fb': 4, 'F': 5, 'E#': 5, 'F#': 6, 'Gb': 6, 'G': 7,
+        'G#': 8, 'Ab': 8, 'A': 9, 'A#': 10, 'Bb': 10, 'B': 11, 'Cb': 11
+    };
+
+    let linhasAtuais = [];
+    let linhasSelecionadas = new Set();
+    let ultimoIndiceClicado = null;
+    let tituloAtual = "";
+    
+    // Lista de blocos do Medley: { id, musica, parte, tomOriginal, texto }
+    let blocosMedley = JSON.parse(localStorage.getItem('meu_medley_salvo')) || [];
+
+    // Inicializa os selects de tonalidade
+    function initSelects() {
+        const origSelect = document.getElementById('songOriginalKey');
+        const targetSelect = document.getElementById('targetMedleyKey');
+        
+        NOTAS_BASE.forEach(nota => {
+            origSelect.add(new Option(nota, nota));
+            targetSelect.add(new Option(nota, nota));
+        });
+        targetSelect.value = 'G'; // Tom padrão inicial
+    }
+    initSelects();
+    renderizarMedley();
+
+    function toggleManual() {
+        const area = document.getElementById('manualArea');
+        area.style.display = area.style.display === 'none' ? 'block' : 'none';
+    }
+
+    function carregarManual() {
+        const texto = document.getElementById('rawInput').value;
+        if (!texto.trim()) return alert("Cole algum texto primeiro.");
+        tituloAtual = document.getElementById('manualTitle').value.trim() || "Música Manual";
+        prepararEditor(texto, tituloAtual);
+        document.getElementById('manualArea').style.display = 'none';
+    }
+
+    async function buscarCifra() {
+        const url = document.getElementById('urlInput').value.trim();
+        if (!url) return alert("Insira o link do Cifra Club.");
+
+        const loading = document.getElementById('loading');
+        loading.style.display = 'block';
+
+        try {
+            const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`;
+            const response = await fetch(proxyUrl);
+            const data = await response.json();
+
+            if (!data.contents) throw new Error("Conteúdo vazio.");
+
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(data.contents, 'text/html');
+
+            const preTag = doc.querySelector('pre');
+            const tituloTag = doc.querySelector('h1');
+            const artistaTag = doc.querySelector('h2');
+            // Tenta pegar o tom indicado pelo próprio Cifra Club (#cifra_tom a)
+            const tomTag = doc.querySelector('#cifra_tom a');
+
+            if (!preTag) throw new Error("Cifra não encontrada no link.");
+
+            const titulo = tituloTag ? tituloTag.innerText.trim() : "Música";
+            const artista = artistaTag ? artistaTag.innerText.trim() : "";
+            tituloAtual = artista ? `${titulo} (${artista})` : titulo;
+
+            let tomDetectado = null;
+            if (tomTag) {
+                // Limpa caso seja menor (ex: "Am" -> "A") para alinhar o intervalo cromático
+                const rawTom = tomTag.innerText.trim().replace('m', '');
+                if (NOTA_PARA_INDICE[rawTom] !== undefined) {
+                    tomDetectado = ESCALA_SHARP[NOTA_PARA_INDICE[rawTom]];
+                }
+            }
+
+            prepararEditor(preTag.innerText, tituloAtual, tomDetectado);
+
+        } catch (error) {
+            alert("Não foi possível puxar automaticamente. Cole a cifra manualmente.\nDetalhe: " + error.message);
+            document.getElementById('manualArea').style.display = 'block';
+        } finally {
+            loading.style.display = 'none';
+        }
+    }
+
+    function prepararEditor(texto, titulo, tomDetectado = null) {
+        linhasAtuais = texto.split('\n');
+        linhasSelecionadas.clear();
+        ultimoIndiceClicado = null;
+
+        document.getElementById('currentSongTitle').innerText = titulo;
+        document.getElementById('partLabel').value = "";
+        document.getElementById('editorControls').style.display = 'block';
+
+        // Se não detectou pela tag do site, tenta detectar pelo primeiro acorde da cifra
+        if (!tomDetectado) {
+            tomDetectado = detectarPrimeiroAcorde(linhasAtuais) || 'C';
+        }
+        document.getElementById('songOriginalKey').value = tomDetectado;
+
+        renderizarSeletorLinhas();
+    }
+
+    function detectarPrimeiroAcorde(linhas) {
+        const regex = /\b([A-G](?:#|b)?)/;
+        for (let l of linhas) {
+            if (ehLinhaDeAcordes(l)) {
+                const match = l.match(regex);
+                if (match && NOTA_PARA_INDICE[match[1]] !== undefined) {
+                    return ESCALA_SHARP[NOTA_PARA_INDICE[match[1]]];
+                }
+            }
+        }
+        return null;
+    }
+
+    function renderizarSeletorLinhas() {
+        const container = document.getElementById('lineSelector');
+        container.innerHTML = "";
+
+        linhasAtuais.forEach((linha, index) => {
+            const div = document.createElement('div');
+            div.className = 'selectable-line' + (linhasSelecionadas.has(index) ? ' selected' : '');
+            div.textContent = linha === "" ? " " : linha;
+            
+            div.onclick = (e) => {
+                if (e.shiftKey && ultimoIndiceClicado !== null) {
+                    const inicio = Math.min(ultimoIndiceClicado, index);
+                    const fim = Math.max(ultimoIndiceClicado, index);
+                    for (let i = inicio; i <= fim; i++) {
+                        linhasSelecionadas.add(i);
+                    }
+                } else {
+                    if (linhasSelecionadas.has(index)) {
+                        linhasSelecionadas.delete(index);
+                    } else {
+                        linhasSelecionadas.add(index);
+                    }
+                    ultimoIndiceClicado = index;
+                }
+                renderizarSeletorLinhas();
+            };
+            container.appendChild(div);
+        });
+    }
+
+    function selecionarTudo() {
+        linhasAtuais.forEach((_, i) => linhasSelecionadas.add(i));
+        renderizarSeletorLinhas();
+    }
+
+    function limparSelecao() {
+        linhasSelecionadas.clear();
+        ultimoIndiceClicado = null;
+        renderizarSeletorLinhas();
+    }
+
+    function adicionarAoMedley() {
+        if (linhasSelecionadas.size === 0) {
+            return alert("Selecione pelo menos uma linha da música antes de adicionar.");
+        }
+
+        // Ordena os índices selecionados para manter a ordem original do trecho
+        const indicesOrdenados = Array.from(linhasSelecionadas).sort((a, b) => a - b);
+        const trechoTexto = indicesOrdenados.map(i => linhasAtuais[i]).join('\n');
+        
+        const tomOriginal = document.getElementById('songOriginalKey').value;
+        const nomeParte = document.getElementById('partLabel').value.trim() || "Trecho";
+
+        // Se for a primeira música adicionada, ajusta o tom do medley automaticamente para o tom dela
+        if (blocosMedley.length === 0) {
+            document.getElementById('targetMedleyKey').value = tomOriginal;
+        }
+
+        blocosMedley.push({
+            id: Date.now(),
+            musica: tituloAtual,
+            parte: nomeParte,
+            tomOriginal: tomOriginal,
+            texto: trechoTexto
+        });
+
+        salvarEAtualizar();
+        limparSelecao();
+        document.getElementById('partLabel').value = "";
+    }
+
+    function moverBloco(index, direcao) {
+        const novoIndex = index + direcao;
+        if (novoIndex < 0 || novoIndex >= blocosMedley.length) return;
+        const temp = blocosMedley[index];
+        blocosMedley[index] = blocosMedley[novoIndex];
+        blocosMedley[novoIndex] = temp;
+        salvarEAtualizar();
+    }
+
+    function removerBloco(index) {
+        blocosMedley.splice(index, 1);
+        salvarEAtualizar();
+    }
+
+    function limparMedley() {
+        if (confirm("Deseja apagar todas as músicas do medley atual?")) {
+            blocosMedley = [];
+            salvarEAtualizar();
+        }
+    }
+
+    function salvarEAtualizar() {
+        localStorage.setItem('meu_medley_salvo', JSON.stringify(blocosMedley));
+        renderizarMedley();
+    }
+
+    // --- LÓGICA DE TRANSPOSIÇÃO ---
+    function transporNota(nota, semitons, usarBemol) {
+        const indiceOriginal = NOTA_PARA_INDICE[nota];
+        if (indiceOriginal === undefined) return nota;
+        let novoIndice = (indiceOriginal + semitons) % 12;
+        if (novoIndice < 0) novoIndice += 12;
+        return usarBemol ? ESCALA_FLAT[novoIndice] : ESCALA_SHARP[novoIndice];
+    }
+
+    function ehLinhaDeAcordes(linha) {
+        const tokens = linha.trim().split(/\s+/);
+        if (tokens.length === 0 || tokens[0] === "") return false;
+        const regexAcorde = /^[A-G](#|b)?(m|maj|dim|aug|sus|add|M)?[0-9]*(\([#b0-9,+]+\))?(\/[A-G](#|b)?)?$/;
+        let acordesValidos = 0;
+
+        for (let token of tokens) {
+            if (/^[\|\[\]\(\)%xX0-9\-\/]+$/.test(token)) continue;
+            if (regexAcorde.test(token)) {
+                acordesValidos++;
+            } else {
+                return false;
+            }
+        }
+        return acordesValidos > 0;
+    }
+
+    function processarTextoCifra(texto, semitons, usarBemol) {
+        const linhas = texto.split('\n');
+        const regexAcordeGlobal = /\b([A-G](?:#|b)?)([^\/\s]*)(\/([A-G](?:#|b)?))?\b/g;
+
+        return linhas.map(linha => {
+            if (!ehLinhaDeAcordes(linha)) {
+                return linha.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            }
+            return linha.replace(regexAcordeGlobal, (match, raiz, complemento, barraTotal, baixo) => {
+                const novaRaiz = transporNota(raiz, semitons, usarBemol);
+                const novoBaixo = baixo ? '/' + transporNota(baixo, semitons, usarBemol) : '';
+                return `<span class="chord">${novaRaiz}${complemento}${novoBaixo}</span>`;
+            });
+        }).join('\n');
+    }
+
+    function renderizarMedley() {
+        const container = document.getElementById('medleyContainer');
+        const tomAlvo = document.getElementById('targetMedleyKey').value;
+        const indiceAlvo = NOTA_PARA_INDICE[tomAlvo];
+        const usarBemol = document.getElementById('acidenteSelect').value === 'bemol';
+
+        document.getElementById('medleyCount').innerText = `${blocosMedley.length} parte(s)`;
+
+        if (blocosMedley.length === 0) {
+            container.innerHTML = `<p class="hint" style="text-align:center; padding: 30px 0;">
+                Nenhuma parte adicionada ainda.<br>
+                Selecione os trechos na coluna ao lado e clique em <strong>"+ Adicionar ao Medley"</strong>.
+            </p>`;
+            return;
+        }
+
+        container.innerHTML = "";
+
+        blocosMedley.forEach((bloco, index) => {
+            const indiceOrig = NOTA_PARA_INDICE[bloco.tomOriginal];
+            // Calcula a diferença exata de semitons entre o tom daquela música e o tom escolhido para o Medley
+            const diffSemitons = (indiceAlvo - indiceOrig + 12) % 12;
+
+            const cifraTranspostaHTML = processarTextoCifra(bloco.texto, diffSemitons, usarBemol);
+
+            const div = document.createElement('div');
+            div.className = 'medley-block';
+            div.innerHTML = `
+                <div class="medley-block-header">
+                    <div>
+                        <strong>${index + 1}. ${bloco.musica}</strong> — <span>${bloco.parte}</span>
+                        <span class="hint"> (Orig: ${bloco.tomOriginal} → ${tomAlvo})</span>
+                    </div>
+                    <div class="block-actions">
+                        <button class="secondary small" onclick="moverBloco(${index}, -1)" title="Subir">↑</button>
+                        <button class="secondary small" onclick="moverBloco(${index}, 1)" title="Descer">↓</button>
+                        <button class="danger" onclick="removerBloco(${index})" title="Remover">✕</button>
+                    </div>
+                </div>
+                <pre class="medley-pre">${cifraTranspostaHTML}</pre>
+            `;
+            container.appendChild(div);
+        });
+    }
+</script>
+
+</body>
+</html>
