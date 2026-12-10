@@ -218,7 +218,7 @@
         <div id="manualArea" style="display:none;">
             <textarea id="rawInput" rows="6" style="width:100%;" placeholder="Cole a letra e cifra aqui..."></textarea>
             <div class="row" style="margin-top:5px;">
-                <input type="text" id="manualTitle" placeholder="Nome da Música (ex: Tempo Perdido)">
+                <input type="text" id="manualTitle" placeholder="Nome da Música (ex: Posso Clamar)">
                 <button onclick="carregarManual()">Carregar</button>
             </div>
         </div>
@@ -291,6 +291,21 @@
         'G#': 8, 'Ab': 8, 'A': 9, 'A#': 10, 'Bb': 10, 'B': 11, 'Cb': 11
     };
 
+    const CAMPOS_HARMONICOS_MAIORES = {
+        'C':  ['C', 'Dm', 'Em', 'F', 'G', 'Am'],
+        'C#': ['C#', 'D#m', 'E#m', 'F#', 'G#', 'A#m'],
+        'D':  ['D', 'Em', 'F#m', 'G', 'A', 'Bm'],
+        'D#': ['D#', 'Fm', 'Gm', 'G#', 'A#', 'Cm'],
+        'E':  ['E', 'F#m', 'G#m', 'A', 'B', 'C#m'],
+        'F':  ['F', 'Gm', 'Am', 'Bb', 'C', 'Dm'],
+        'F#': ['F#', 'G#m', 'A#m', 'B', 'C#', 'D#m'],
+        'G':  ['G', 'Am', 'Bm', 'C', 'D', 'Em'],
+        'G#': ['G#', 'A#m', 'Cm', 'C#', 'D#', 'Fm'],
+        'A':  ['A', 'Bm', 'C#m', 'D', 'E', 'F#m'],
+        'A#': ['A#', 'Cm', 'Dm', 'D#', 'F', 'Gm'],
+        'B':  ['B', 'C#m', 'D#m', 'E', 'F#', 'G#m']
+    };
+
     let linhasAtuais = [];
     let linhasSelecionadas = new Set();
     let tituloAtual = "";
@@ -308,6 +323,12 @@
             indiceInicialArrasto = null;
         }
     });
+
+    function limparCaracteresInvisiveis(texto) {
+        return texto
+            .replace(/[\u200B-\u200D\uFEFF]/g, '')
+            .replace(/\u00A0/g, ' ');
+    }
 
     function criarOptionsNota(valorSelecionado) {
         return NOTAS_BASE.map(nota =>
@@ -334,10 +355,28 @@
     }
 
     function carregarManual() {
-        const texto = document.getElementById('rawInput').value;
-        if (!texto.trim()) return alert("Cole algum texto primeiro.");
-        tituloAtual = document.getElementById('manualTitle').value.trim() || "Música Manual";
-        prepararEditor(texto, tituloAtual);
+        const textoLimpo = limparCaracteresInvisiveis(document.getElementById('rawInput').value);
+        if (!textoLimpo.trim()) return alert("Cole algum texto primeiro.");
+
+        const linhas = textoLimpo.split('\n');
+        let tituloDigitado = document.getElementById('manualTitle').value.trim();
+        let tomExplicitado = null;
+
+        // Se o título não foi preenchido, tenta usar a primeira linha não vazia e extrair "Tom: X"
+        if (!tituloDigitado && linhas.length > 0 && linhas[0].trim() && !linhas[0].trim().startsWith('[')) {
+            tituloDigitado = linhas[0].trim();
+        }
+
+        for (let l of linhas.slice(0, 6)) {
+            const matchTom = l.match(/\bTom\s*:\s*([A-G](?:#|b)?)/i);
+            if (matchTom && NOTA_PARA_INDICE[matchTom[1]] !== undefined) {
+                tomExplicitado = ESCALA_SHARP[NOTA_PARA_INDICE[matchTom[1]]];
+                break;
+            }
+        }
+
+        tituloAtual = tituloDigitado || "Música Manual";
+        prepararEditor(textoLimpo, tituloAtual, tomExplicitado);
         document.getElementById('manualArea').style.display = 'none';
     }
 
@@ -377,7 +416,7 @@
                 }
             }
 
-            prepararEditor(preTag.innerText, tituloAtual, tomDetectado);
+            prepararEditor(limparCaracteresInvisiveis(preTag.innerText), tituloAtual, tomDetectado);
 
         } catch (error) {
             alert("Não foi possível puxar automaticamente. Cole a cifra manualmente.\nDetalhe: " + error.message);
@@ -388,7 +427,7 @@
     }
 
     function prepararEditor(texto, titulo, tomDetectado = null) {
-        linhasAtuais = texto.split('\n');
+        linhasAtuais = limparCaracteresInvisiveis(texto).split('\n');
         linhasSelecionadas.clear();
         arrastando = false;
         indiceInicialArrasto = null;
@@ -398,24 +437,75 @@
         document.getElementById('editorControls').style.display = 'block';
 
         if (!tomDetectado) {
-            tomDetectado = detectarPrimeiroAcorde(linhasAtuais) || 'C';
+            tomDetectado = detectarTomCifra(linhasAtuais);
         }
         document.getElementById('songOriginalKey').value = tomDetectado;
 
         renderizarSeletorLinhas();
     }
 
-    function detectarPrimeiroAcorde(linhas) {
-        const regex = /\b([A-G](?:#|b)?)/;
-        for (let l of linhas) {
-            if (ehLinhaDeAcordes(l)) {
-                const match = l.match(regex);
-                if (match && NOTA_PARA_INDICE[match[1]] !== undefined) {
-                    return ESCALA_SHARP[NOTA_PARA_INDICE[match[1]]];
+    function extrairAcordesSimples(linhas) {
+        const acordes = [];
+        const regexAcordeGlobal = /\b([A-G](?:#|b)?)(m|maj|dim|aug|sus|add|M)?[0-9]*(\([#b0-9,+]+\))?(\/[A-G](?:#|b)?)?\b/g;
+
+        linhas.forEach((linha, idxLinha) => {
+            if (!ehLinhaDeAcordes(linha)) return;
+            const matches = [...linha.matchAll(regexAcordeGlobal)];
+            matches.forEach((m) => {
+                const raizIdx = NOTA_PARA_INDICE[m[1]];
+                if (raizIdx === undefined) return;
+                const raizPadrao = ESCALA_SHARP[raizIdx];
+                const ehMenor = /^m(?![a-zA-Z])/.test(m[2] || '');
+                acordes.push({
+                    simbolo: `${raizPadrao}${ehMenor ? 'm' : ''}`,
+                    raiz: raizPadrao,
+                    ehMenor,
+                    idxLinha
+                });
+            });
+        });
+
+        return acordes;
+    }
+
+    function detectarTomCifra(linhas) {
+        const acordes = extrairAcordesSimples(linhas);
+        if (acordes.length === 0) return 'C';
+
+        const pontuacao = {};
+        NOTAS_BASE.forEach(tom => { pontuacao[tom] = 0; });
+
+        const ultimoAcorde = acordes[acordes.length - 1];
+
+        NOTAS_BASE.forEach(tom => {
+            const campo = CAMPOS_HARMONICOS_MAIORES[tom];
+            acordes.forEach((ac, i) => {
+                if (campo.includes(ac.simbolo)) {
+                    pontuacao[tom] += 2;
+                } else if (campo.includes(ac.raiz)) {
+                    pontuacao[tom] += 1;
                 }
+
+                if (i === 0 && ac.raiz === tom) {
+                    pontuacao[tom] += 2;
+                }
+                if (ac === ultimoAcorde && ac.raiz === tom) {
+                    pontuacao[tom] += 3;
+                }
+            });
+        });
+
+        let melhorTom = 'C';
+        let maiorScore = -1;
+
+        NOTAS_BASE.forEach(tom => {
+            if (pontuacao[tom] > maiorScore) {
+                maiorScore = pontuacao[tom];
+                melhorTom = tom;
             }
-        }
-        return null;
+        });
+
+        return melhorTom;
     }
 
     function aplicarIntervaloArrasto(indiceAtual) {
@@ -550,8 +640,15 @@
     }
 
     function ehLinhaDeAcordes(linha) {
-        const tokens = linha.trim().split(/\s+/);
-        if (tokens.length === 0 || tokens[0] === "") return false;
+        const limpa = limparCaracteresInvisiveis(linha).trim();
+        if (!limpa) return false;
+
+        // Ignora cabeçalhos de seção como [Intro], [Refrão] e linhas "Tom: F#"
+        if (/^\[[^\]]+\]$/.test(limpa) || /^Tom\s*:/i.test(limpa)) {
+            return false;
+        }
+
+        const tokens = limpa.split(/\s+/);
         const regexAcorde = /^[A-G](#|b)?(m|maj|dim|aug|sus|add|M)?[0-9]*(\([#b0-9,+]+\))?(\/[A-G](#|b)?)?$/;
         let acordesValidos = 0;
 
@@ -571,7 +668,7 @@
     }
 
     function processarTextoCifra(texto, semitons, usarBemol) {
-        const linhas = texto.split('\n');
+        const linhas = limparCaracteresInvisiveis(texto).split('\n');
         const regexAcordeGlobal = /\b([A-G](?:#|b)?)([^\/\s]*)(\/([A-G](?:#|b)?))?\b/g;
 
         return linhas.map(linha => {
