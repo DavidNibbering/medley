@@ -37,6 +37,20 @@
             padding-bottom: 10px;
         }
         h1 { color: var(--primary); margin: 0; font-size: 22px; }
+
+        .medley-manager {
+            max-width: 1400px;
+            margin: 0 auto 15px auto;
+            background: var(--surface);
+            border: 1px solid #2e2e2e;
+            border-radius: 8px;
+            padding: 10px 14px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            justify-content: space-between;
+        }
         
         .workspace {
             max-width: 1400px;
@@ -95,6 +109,7 @@
         button.success { background: var(--accent); color: #000; }
         button.danger { background: #d32f2f; padding: 5px 9px; }
         button.small { padding: 5px 9px; font-size: 12px; }
+        button.active-toggle { background: var(--accent); color: #000; }
 
         /* Área de Seleção de Linhas da Música Importada */
         .line-selector-box {
@@ -194,6 +209,91 @@
         .section-tag { color: #b0b0b0; font-style: italic; }
         .hint { font-size: 12px; color: #aaa; }
 
+        /* MODO PALCO / LEITURA NO CELULAR */
+        .stage-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: #090909;
+            color: #ffffff;
+            z-index: 9999;
+            flex-direction: column;
+        }
+        .stage-overlay.open {
+            display: flex;
+        }
+        .stage-topbar {
+            background: #161616;
+            border-bottom: 1px solid #2b2b2b;
+            padding: 10px 12px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .stage-title {
+            font-size: 15px;
+            font-weight: bold;
+            color: var(--primary);
+        }
+        .scroll-speed-controls {
+            display: none;
+            align-items: center;
+            gap: 6px;
+        }
+        .scroll-speed-controls.active {
+            display: flex;
+        }
+        .stage-jump-bar {
+            background: #111111;
+            border-bottom: 1px solid #222;
+            padding: 6px 12px;
+            display: flex;
+            gap: 6px;
+            overflow-x: auto;
+            white-space: nowrap;
+        }
+        .stage-jump-btn {
+            background: #242424;
+            color: #ddd;
+            padding: 5px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            flex-shrink: 0;
+        }
+        .stage-scroll-area {
+            flex: 1;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            padding: 14px 12px 120px 12px;
+        }
+        .stage-content {
+            max-width: 820px;
+            margin: 0 auto;
+        }
+        .stage-content .medley-block {
+            background: #111111;
+            border-color: #262626;
+            margin-bottom: 18px;
+        }
+        .stage-content .medley-block-header {
+            background: #1c1c1c;
+            font-size: 14px;
+        }
+        .stage-content .medley-body {
+            font-size: var(--stage-font-size, 18px);
+            line-height: 1.22;
+        }
+        .stage-content .chord {
+            font-size: calc(var(--stage-font-size, 18px) + 1px);
+            font-weight: 700;
+        }
+        .stage-content .cifra-row {
+            white-space: pre-wrap;
+            overflow-wrap: break-word;
+        }
+
         @page {
             margin: 10mm 8mm;
         }
@@ -214,6 +314,8 @@
             }
 
             header,
+            .medley-manager,
+            .stage-overlay,
             .left-panel,
             .left-panel *,
             .medley-controls,
@@ -282,7 +384,6 @@
                 overflow: visible !important;
             }
 
-            /* Mantém acorde + linha da letra unidos e impede corte horizontal no meio da linha */
             .lyric-pair {
                 break-inside: avoid !important;
                 page-break-inside: avoid !important;
@@ -327,10 +428,22 @@
 <header>
     <h1>🎸 Construtor de Medley (Cifra Club)</h1>
     <div class="row">
-        <button class="secondary" onclick="limparMedley()">Limpar Medley</button>
+        <button class="success" onclick="abrirModoPalco()">📱 Modo Palco / Tocar</button>
         <button class="secondary" onclick="window.print()">🖨️ Imprimir / Salvar PDF</button>
     </div>
 </header>
+
+<!-- BARRA DE GERENCIAMENTO DE VÁRIOS MEDLEYS -->
+<div class="medley-manager">
+    <div class="row" style="flex: 1; min-width: 240px;">
+        <label><strong>📂 Medley ativo:</strong></label>
+        <select id="medleySelect" onchange="trocarMedley(this.value)" style="min-width: 190px;"></select>
+        <button class="secondary small" onclick="novoMedley()">+ Novo Medley</button>
+        <button class="secondary small" onclick="renomearMedley()">Renomear</button>
+        <button class="danger small" onclick="excluirMedleyAtual()" title="Excluir este medley">Excluir Medley</button>
+    </div>
+    <span id="medleySaveStatus" class="hint">Salvo automaticamente</span>
+</div>
 
 <div class="workspace">
     
@@ -382,20 +495,21 @@
     <!-- COLUNA 2: MEDLEY UNIFICADO -->
     <div class="panel">
         <div class="panel-title">
-            <span>2. Seu Medley Unificado</span>
+            <span id="medleyPanelTitle">2. Seu Medley Unificado</span>
             <span id="medleyCount" class="hint">0 partes</span>
         </div>
 
         <div class="medley-controls">
             <div class="row">
                 <label><strong>🎵 Tom Único do Medley:</strong></label>
-                <select id="targetMedleyKey" onchange="renderizarMedley()"></select>
+                <select id="targetMedleyKey" onchange="atualizarConfigMedley()"></select>
             </div>
             <div class="row">
-                <select id="acidenteSelect" onchange="renderizarMedley()">
+                <select id="acidenteSelect" onchange="atualizarConfigMedley()">
                     <option value="sustenido">Usar Sustenidos (#)</option>
                     <option value="bemol">Usar Bemóis (b)</option>
                 </select>
+                <button class="secondary small" onclick="limparBlocosMedley()">Limpar Trechos</button>
             </div>
         </div>
 
@@ -407,6 +521,31 @@
         </div>
     </div>
 
+</div>
+
+<!-- TELA DO MODO PALCO / LEITURA NO CELULAR -->
+<div id="stageOverlay" class="stage-overlay">
+    <div class="stage-topbar">
+        <div class="stage-title" id="stageTitle">Medley</div>
+        <div class="row">
+            <button class="secondary small" onclick="ajustarFontePalco(-2)" title="Diminuir fonte">A-</button>
+            <span id="stageFontLabel" class="hint">18px</span>
+            <button class="secondary small" onclick="ajustarFontePalco(2)" title="Aumentar fonte">A+</button>
+
+            <button id="autoScrollBtn" class="secondary small" onclick="alternarAutoScroll()">▶ Auto-Scroll</button>
+            <div id="scrollSpeedControls" class="scroll-speed-controls">
+                <button class="secondary small" onclick="ajustarVelocidadeScroll(-1)" title="Mais lento">Vel -</button>
+                <span id="scrollSpeedLabel" class="hint">2</span>
+                <button class="secondary small" onclick="ajustarVelocidadeScroll(1)" title="Mais rápido">Vel +</button>
+            </div>
+
+            <button class="danger small" onclick="fecharModoPalco()">✕ Sair</button>
+        </div>
+    </div>
+    <div id="stageJumpBar" class="stage-jump-bar"></div>
+    <div id="stageScrollArea" class="stage-scroll-area" ontouchstart="pararAutoScroll()" onwheel="pararAutoScroll()">
+        <div id="stageContent" class="stage-content"></div>
+    </div>
 </div>
 
 <script>
@@ -438,6 +577,9 @@
     const REGEX_TOKEN_ACORDE = /^([A-G](?:#|b)?)((?:maj|min|dim|aug|sus|add|m|M|[0-9+#b\-°ø()\/])*?)(?:\/([A-G](?:#|b)?))?$/;
     const REGEX_PREFIXO_SECAO = /^(\s*(?:\[[^\]]+\]|(?:intro(?:dução)?|refrão|refrao|pré-refrão|pre-refrao|pós-refrão|pos-refrao|verso|parte|ponte|solo|final|interlúdio|interludio)\s*:?)\s+)(.+)$/i;
 
+    const STORAGE_KEY_MEDLEYS = 'meu_medley_colecao_v1';
+    const STORAGE_KEY_LEGADO = 'meu_medley_salvo';
+
     let linhasAtuais = [];
     let linhasSelecionadas = new Set();
     let tituloAtual = "";
@@ -447,7 +589,135 @@
     let modoSelecao = true;
     let snapshotAntesArrasto = new Set();
 
-    let blocosMedley = JSON.parse(localStorage.getItem('meu_medley_salvo')) || [];
+    let colecaoMedleys = [];
+    let medleyAtivoId = null;
+
+    // Estado do Modo Palco (Auto-Scroll opcional, desligado por padrão)
+    let fontePalcoPx = 18;
+    let velocidadeScroll = 2;
+    let autoScrollAtivo = false;
+    let scrollTimer = null;
+
+    function carregarColecaoInicial() {
+        const salvo = JSON.parse(localStorage.getItem(STORAGE_KEY_MEDLEYS) || 'null');
+        if (Array.isArray(salvo) && salvo.length > 0) {
+            colecaoMedleys = salvo;
+            medleyAtivoId = colecaoMedleys[0].id;
+            return;
+        }
+
+        const legado = JSON.parse(localStorage.getItem(STORAGE_KEY_LEGADO) || 'null');
+        const primeiroMedley = {
+            id: 'medley_' + Date.now(),
+            nome: 'Medley 1',
+            tomAlvo: 'G',
+            usarBemol: false,
+            blocos: Array.isArray(legado) ? legado : []
+        };
+        colecaoMedleys = [primeiroMedley];
+        medleyAtivoId = primeiroMedley.id;
+        salvarColecao();
+    }
+
+    function getMedleyAtivo() {
+        return colecaoMedleys.find(m => m.id === medleyAtivoId) || colecaoMedleys[0];
+    }
+
+    function salvarColecao() {
+        localStorage.setItem(STORAGE_KEY_MEDLEYS, JSON.stringify(colecaoMedleys));
+        const statusEl = document.getElementById('medleySaveStatus');
+        if (statusEl) {
+            statusEl.innerText = `Salvo (${colecaoMedleys.length} medley(s))`;
+        }
+    }
+
+    function atualizarSeletorMedleys() {
+        const select = document.getElementById('medleySelect');
+        select.innerHTML = '';
+        colecaoMedleys.forEach(m => {
+            const opt = new Option(`${m.nome} (${m.tomAlvo} · ${m.blocos.length})`, m.id);
+            if (m.id === medleyAtivoId) opt.selected = true;
+            select.add(opt);
+        });
+    }
+
+    function sincronizarControlesComMedleyAtivo() {
+        const ativo = getMedleyAtivo();
+        if (!ativo) return;
+        document.getElementById('targetMedleyKey').value = ativo.tomAlvo || 'G';
+        document.getElementById('acidenteSelect').value = ativo.usarBemol ? 'bemol' : 'sustenido';
+        document.getElementById('medleyPanelTitle').innerText = `2. ${ativo.nome}`;
+    }
+
+    function novoMedley() {
+        const numero = colecaoMedleys.length + 1;
+        const nomeDigitado = prompt("Nome do novo medley:", `Medley ${numero}`);
+        if (nomeDigitado === null) return;
+
+        const novo = {
+            id: 'medley_' + Date.now(),
+            nome: nomeDigitado.trim() || `Medley ${numero}`,
+            tomAlvo: 'G',
+            usarBemol: false,
+            blocos: []
+        };
+        colecaoMedleys.unshift(novo);
+        medleyAtivoId = novo.id;
+        salvarColecao();
+        atualizarSeletorMedleys();
+        sincronizarControlesComMedleyAtivo();
+        renderizarMedley();
+    }
+
+    function renomearMedley() {
+        const ativo = getMedleyAtivo();
+        if (!ativo) return;
+        const novoNome = prompt("Novo nome para este medley:", ativo.nome);
+        if (novoNome === null || !novoNome.trim()) return;
+        ativo.nome = novoNome.trim();
+        salvarColecao();
+        atualizarSeletorMedleys();
+        sincronizarControlesComMedleyAtivo();
+    }
+
+    function trocarMedley(id) {
+        medleyAtivoId = id;
+        sincronizarControlesComMedleyAtivo();
+        renderizarMedley();
+    }
+
+    function excluirMedleyAtual() {
+        const ativo = getMedleyAtivo();
+        if (!ativo) return;
+        if (!confirm(`Excluir o medley "${ativo.nome}"?`)) return;
+
+        colecaoMedleys = colecaoMedleys.filter(m => m.id !== ativo.id);
+        if (colecaoMedleys.length === 0) {
+            const padrao = {
+                id: 'medley_' + Date.now(),
+                nome: 'Medley 1',
+                tomAlvo: 'G',
+                usarBemol: false,
+                blocos: []
+            };
+            colecaoMedleys.push(padrao);
+        }
+        medleyAtivoId = colecaoMedleys[0].id;
+        salvarColecao();
+        atualizarSeletorMedleys();
+        sincronizarControlesComMedleyAtivo();
+        renderizarMedley();
+    }
+
+    function atualizarConfigMedley() {
+        const ativo = getMedleyAtivo();
+        if (!ativo) return;
+        ativo.tomAlvo = document.getElementById('targetMedleyKey').value;
+        ativo.usarBemol = document.getElementById('acidenteSelect').value === 'bemol';
+        salvarColecao();
+        atualizarSeletorMedleys();
+        renderizarMedley();
+    }
 
     window.addEventListener('pointerup', () => {
         if (arrastando) {
@@ -478,7 +748,11 @@
         });
         targetSelect.value = 'G';
     }
+
     initSelects();
+    carregarColecaoInicial();
+    atualizarSeletorMedleys();
+    sincronizarControlesComMedleyAtivo();
     renderizarMedley();
 
     function toggleManual() {
@@ -736,17 +1010,21 @@
             return alert("Clique e arraste sobre pelo menos uma linha antes de adicionar.");
         }
 
+        const ativo = getMedleyAtivo();
+        if (!ativo) return;
+
         const indicesOrdenados = Array.from(linhasSelecionadas).sort((a, b) => a - b);
         const trechoTexto = indicesOrdenados.map(i => linhasAtuais[i]).join('\n');
         
         const tomOriginal = document.getElementById('songOriginalKey').value;
         const nomeParte = document.getElementById('partLabel').value.trim() || "Trecho";
 
-        if (blocosMedley.length === 0) {
+        if (ativo.blocos.length === 0) {
+            ativo.tomAlvo = tomOriginal;
             document.getElementById('targetMedleyKey').value = tomOriginal;
         }
 
-        blocosMedley.push({
+        ativo.blocos.push({
             id: Date.now(),
             musica: tituloAtual,
             parte: nomeParte,
@@ -754,41 +1032,51 @@
             texto: trechoTexto
         });
 
-        salvarEAtualizar();
+        salvarColecao();
+        atualizarSeletorMedleys();
+        renderizarMedley();
         limparSelecao();
         document.getElementById('partLabel').value = "";
     }
 
     function atualizarTomBloco(index, novoTomOrig) {
-        if (!blocosMedley[index]) return;
-        blocosMedley[index].tomOriginal = novoTomOrig;
-        salvarEAtualizar();
+        const ativo = getMedleyAtivo();
+        if (!ativo || !ativo.blocos[index]) return;
+        ativo.blocos[index].tomOriginal = novoTomOrig;
+        salvarColecao();
+        renderizarMedley();
     }
 
     function moverBloco(index, direcao) {
+        const ativo = getMedleyAtivo();
+        if (!ativo) return;
         const novoIndex = index + direcao;
-        if (novoIndex < 0 || novoIndex >= blocosMedley.length) return;
-        const temp = blocosMedley[index];
-        blocosMedley[index] = blocosMedley[novoIndex];
-        blocosMedley[novoIndex] = temp;
-        salvarEAtualizar();
+        if (novoIndex < 0 || novoIndex >= ativo.blocos.length) return;
+        const temp = ativo.blocos[index];
+        ativo.blocos[index] = ativo.blocos[novoIndex];
+        ativo.blocos[novoIndex] = temp;
+        salvarColecao();
+        renderizarMedley();
     }
 
     function removerBloco(index) {
-        blocosMedley.splice(index, 1);
-        salvarEAtualizar();
-    }
-
-    function limparMedley() {
-        if (confirm("Deseja apagar todas as músicas do medley atual?")) {
-            blocosMedley = [];
-            salvarEAtualizar();
-        }
-    }
-
-    function salvarEAtualizar() {
-        localStorage.setItem('meu_medley_salvo', JSON.stringify(blocosMedley));
+        const ativo = getMedleyAtivo();
+        if (!ativo) return;
+        ativo.blocos.splice(index, 1);
+        salvarColecao();
+        atualizarSeletorMedleys();
         renderizarMedley();
+    }
+
+    function limparBlocosMedley() {
+        const ativo = getMedleyAtivo();
+        if (!ativo) return;
+        if (confirm(`Apagar todos os trechos de "${ativo.nome}"?`)) {
+            ativo.blocos = [];
+            salvarColecao();
+            atualizarSeletorMedleys();
+            renderizarMedley();
+        }
     }
 
     function transporNota(nota, semitons, usarBemol) {
@@ -864,7 +1152,6 @@
                 continue;
             }
 
-            // Agrupa linha de acordes + linha da letra logo abaixo em um par indivisível (.lyric-pair)
             if (ehLinhaDeAcordes(linhaAtual)) {
                 const linhaAcordesHTML = formatarLinhaAcordesHTML(linhaAtual, semitons, usarBemol);
                 const proximaLinha = linhas[i + 1];
@@ -887,36 +1174,49 @@
         return blocosHTML.join('');
     }
 
-    function renderizarMedley() {
-        const container = document.getElementById('medleyContainer');
-        const tomAlvo = document.getElementById('targetMedleyKey').value;
+    function montarHTMLBlocosMedley(ativo) {
+        const tomAlvo = ativo.tomAlvo || 'G';
         const indiceAlvo = NOTA_PARA_INDICE[tomAlvo];
-        const usarBemol = document.getElementById('acidenteSelect').value === 'bemol';
+        const usarBemol = Boolean(ativo.usarBemol);
 
-        document.getElementById('medleyCount').innerText = `${blocosMedley.length} parte(s)`;
+        return ativo.blocos.map((bloco, index) => {
+            const indiceOrig = NOTA_PARA_INDICE[bloco.tomOriginal];
+            const diffSemitons = (indiceAlvo - indiceOrig + 12) % 12;
+            const cifraTranspostaHTML = processarTextoCifra(bloco.texto, diffSemitons, usarBemol);
 
-        if (blocosMedley.length === 0) {
+            return {
+                index,
+                bloco,
+                tomAlvo,
+                cifraTranspostaHTML
+            };
+        });
+    }
+
+    function renderizarMedley() {
+        const ativo = getMedleyAtivo();
+        if (!ativo) return;
+
+        const container = document.getElementById('medleyContainer');
+        document.getElementById('medleyCount').innerText = `${ativo.blocos.length} parte(s)`;
+
+        if (ativo.blocos.length === 0) {
             container.innerHTML = `<p class="hint" style="text-align:center; padding: 30px 0;">
-                Nenhuma parte adicionada ainda.<br>
+                Nenhuma parte adicionada em <strong>${escaparHTML(ativo.nome)}</strong>.<br>
                 Selecione os trechos na coluna ao lado e clique em <strong>"+ Adicionar ao Medley"</strong>.
             </p>`;
+            if (document.getElementById('stageOverlay').classList.contains('open')) {
+                renderizarModoPalco();
+            }
             return;
         }
 
-        container.innerHTML = "";
-
-        blocosMedley.forEach((bloco, index) => {
-            const indiceOrig = NOTA_PARA_INDICE[bloco.tomOriginal];
-            const diffSemitons = (indiceAlvo - indiceOrig + 12) % 12;
-
-            const cifraTranspostaHTML = processarTextoCifra(bloco.texto, diffSemitons, usarBemol);
-
-            const div = document.createElement('div');
-            div.className = 'medley-block';
-            div.innerHTML = `
+        const itens = montarHTMLBlocosMedley(ativo);
+        container.innerHTML = itens.map(({ index, bloco, tomAlvo, cifraTranspostaHTML }) => `
+            <div class="medley-block">
                 <div class="medley-block-header">
                     <div>
-                        <strong>${index + 1}. ${bloco.musica}</strong> — <span>${bloco.parte}</span>
+                        <strong>${index + 1}. ${escaparHTML(bloco.musica)}</strong> — <span>${escaparHTML(bloco.parte)}</span>
                         <span class="hint"> (→ ${tomAlvo})</span>
                     </div>
                     <div class="row block-actions">
@@ -930,9 +1230,124 @@
                     </div>
                 </div>
                 <div class="medley-body">${cifraTranspostaHTML}</div>
-            `;
-            container.appendChild(div);
-        });
+            </div>
+        `).join('');
+
+        if (document.getElementById('stageOverlay').classList.contains('open')) {
+            renderizarModoPalco();
+        }
+    }
+
+    // --- FUNÇÕES DO MODO PALCO / CELULAR ---
+    function abrirModoPalco() {
+        const ativo = getMedleyAtivo();
+        if (!ativo || ativo.blocos.length === 0) {
+            return alert("Adicione pelo menos uma parte ao medley antes de abrir o Modo Palco.");
+        }
+        pararAutoScroll();
+        document.getElementById('stageOverlay').classList.add('open');
+        aplicarEstiloPalco();
+        renderizarModoPalco();
+    }
+
+    function fecharModoPalco() {
+        pararAutoScroll();
+        document.getElementById('stageOverlay').classList.remove('open');
+    }
+
+    function aplicarEstiloPalco() {
+        document.getElementById('stageContent').style.setProperty('--stage-font-size', `${fontePalcoPx}px`);
+        document.getElementById('stageFontLabel').innerText = `${fontePalcoPx}px`;
+        document.getElementById('scrollSpeedLabel').innerText = `${velocidadeScroll}`;
+    }
+
+    function ajustarFontePalco(delta) {
+        fontePalcoPx = Math.max(14, Math.min(30, fontePalcoPx + delta));
+        aplicarEstiloPalco();
+    }
+
+    function ajustarVelocidadeScroll(delta) {
+        velocidadeScroll = Math.max(1, Math.min(8, velocidadeScroll + delta));
+        aplicarEstiloPalco();
+    }
+
+    function alternarAutoScroll() {
+        if (autoScrollAtivo) {
+            pararAutoScroll();
+        } else {
+            iniciarAutoScroll();
+        }
+    }
+
+    function iniciarAutoScroll() {
+        pararAutoScroll();
+        autoScrollAtivo = true;
+
+        const btn = document.getElementById('autoScrollBtn');
+        btn.innerText = '⏸ Pausar Auto-Scroll';
+        btn.classList.add('active-toggle');
+        document.getElementById('scrollSpeedControls').classList.add('active');
+
+        const area = document.getElementById('stageScrollArea');
+        scrollTimer = setInterval(() => {
+            area.scrollTop += velocidadeScroll * 0.45;
+        }, 30);
+    }
+
+    function pararAutoScroll() {
+        autoScrollAtivo = false;
+        if (scrollTimer) {
+            clearInterval(scrollTimer);
+            scrollTimer = null;
+        }
+        const btn = document.getElementById('autoScrollBtn');
+        if (btn) {
+            btn.innerText = '▶ Auto-Scroll';
+            btn.classList.remove('active-toggle');
+        }
+        const speedBox = document.getElementById('scrollSpeedControls');
+        if (speedBox) {
+            speedBox.classList.remove('active');
+        }
+    }
+
+    function pularParaBlocoPalco(index) {
+        const alvo = document.getElementById(`stage-block-${index}`);
+        const area = document.getElementById('stageScrollArea');
+        if (alvo && area) {
+            area.scrollTo({
+                top: alvo.offsetTop - 12,
+                behavior: 'smooth'
+            });
+        }
+    }
+
+    function renderizarModoPalco() {
+        const ativo = getMedleyAtivo();
+        if (!ativo) return;
+
+        document.getElementById('stageTitle').innerText = `${ativo.nome} (Tom: ${ativo.tomAlvo})`;
+
+        const itens = montarHTMLBlocosMedley(ativo);
+        const jumpBar = document.getElementById('stageJumpBar');
+        jumpBar.innerHTML = itens.map(({ index, bloco }) => `
+            <button class="stage-jump-btn" onclick="pularParaBlocoPalco(${index})">
+                ${index + 1}. ${escaparHTML(bloco.parte)}
+            </button>
+        `).join('');
+
+        const content = document.getElementById('stageContent');
+        content.innerHTML = itens.map(({ index, bloco, tomAlvo, cifraTranspostaHTML }) => `
+            <div id="stage-block-${index}" class="medley-block">
+                <div class="medley-block-header">
+                    <div>
+                        <strong>${index + 1}. ${escaparHTML(bloco.musica)}</strong> — <span>${escaparHTML(bloco.parte)}</span>
+                        <span class="hint"> (Tom: ${tomAlvo})</span>
+                    </div>
+                </div>
+                <div class="medley-body">${cifraTranspostaHTML}</div>
+            </div>
+        `).join('');
     }
 </script>
 
